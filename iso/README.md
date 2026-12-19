@@ -30,4 +30,5 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 
 `auto/config` define a imagem (`lb config`), `config/package-lists` lista os pacotes, o `.deb` do SKYPRO entra por `config/packages.chroot`,
 `config/includes.chroot_after_packages` traz os scripts de sessão (`skyos-session`, `skyos-wifi`) e o hook `0100-skyos.hook.chroot` faz os ajustes finais.
-O usuário `sky` entra sozinho no tty1 (autologin do `live-config`), e o `.bash_profile` abre o Cage com o app.
+O usuário `sky` é criado no hook (sem senha) e entra sozinho nos terminais (autologin do `live-config`, com `username=sky`). O `.bash_profile` dele abre o Cage com o app no tty1.
+Se o Cage falhar, o terminal fica aberto com a mensagem de erro em vez de ficar reiniciando.

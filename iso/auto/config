@@ -1,6 +1,8 @@
 #!/bin/sh
 # SkyOS: ISO live (Debian 13) que abre o SKYPRO em tela cheia, para PCs Intel.
 # Opções conferidas no manual do live-build 20250505 (Debian 13).
+# O usuario "sky" e criado no hook da imagem (nao pelo live-config, que depende de pacotes
+# recomendados); o live-config so faz o autologin (username=sky) no tty1-6.
 set -e
 
 lb config noauto \
@@ -21,5 +23,5 @@ lb config noauto \
 	--iso-application "SkyOS" \
 	--iso-publisher "SKYPRO; https://github.com/RoodleSM/SkyDesktop" \
 	--iso-volume "SKYOS" \
-	--bootappend-live "boot=live components quiet username=sky hostname=skyos user-default-groups=audio,video,plugdev,netdev,bluetooth,render,input locales=pt_BR.UTF-8 timezone=America/Sao_Paulo keyboard-layouts=br" \
+	--bootappend-live "boot=live live-config.nocomponents=user-setup,sudo quiet username=sky hostname=skyos locales=pt_BR.UTF-8 timezone=America/Sao_Paulo keyboard-layouts=br" \
 	"${@}"

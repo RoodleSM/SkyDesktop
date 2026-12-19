@@ -2,9 +2,34 @@
 # Ajustes finais dentro do chroot (rodam uma vez, na construção da ISO).
 set -e
 
+# Usuário do kiosk. Criado aqui (e não pelo live-config) porque a imagem não instala pacotes
+# "recomendados"; sem o usuário o autologin falha com "Authentication failure".
+getent passwd sky >/dev/null || useradd -m -s /bin/bash sky
+for g in audio video input render plugdev netdev bluetooth sudo; do
+	getent group "$g" >/dev/null && usermod -aG "$g" sky || true
+done
+passwd -d sky
+mkdir -p /etc/sudoers.d
+echo 'sky ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/skyos
+chmod 440 /etc/sudoers.d/skyos
+cat > /home/sky/.bash_profile <<'PROFILE'
+# SkyOS: no tty1 abre o SKYPRO em tela cheia (Cage); no tty2 abre o gerenciador de Wi-Fi.
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+	case "$(tty)" in
+		/dev/tty1)
+			cage -d -s -- /usr/local/bin/skyos-session
+			echo
+			echo "O Cage/SKYPRO foi encerrado (codigo $?). Para tentar de novo:"
+			echo "  cage -d -s -- /usr/local/bin/skyos-session"
+			;;
+		/dev/tty2) exec /usr/local/bin/skyos-wifi ;;
+	esac
+fi
+PROFILE
+chown sky:sky /home/sky/.bash_profile
+
 # O zip/Windows pode perder a permissão de execução.
 chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-wifi
-chmod 644 /etc/skel/.bash_profile
 
 # O Chromium do Electron precisa do sandbox; garante o bit SUID caso o kernel bloqueie user namespaces.
 [ -f /opt/SKYPRO/chrome-sandbox ] && chmod 4755 /opt/SKYPRO/chrome-sandbox || true
