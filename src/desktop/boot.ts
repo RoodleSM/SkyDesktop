@@ -1,3 +1,4 @@
 import "./gfnGlobal.js";
 import "../renderer/renderer.js";
 import "./wheel.js";
+import "./wifi.js";

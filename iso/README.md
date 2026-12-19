@@ -15,7 +15,8 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 
 | Tecla | O que faz |
 | --- | --- |
-| Ctrl+Alt+F2 | Conectar no Wi-Fi (tela `nmtui`). Cabo de rede funciona sem configurar. |
+| Wi-Fi | Se não houver internet ao ligar, a tela **Conectar ao Wi-Fi** abre sozinha. Depois, use o botão Wi-Fi na barra lateral (ou na tela de login). Cabo de rede funciona sem configurar. |
+| Ctrl+Alt+F2 | Plano B: conectar no Wi-Fi em modo texto (`nmtui`), caso a tela do app não abra. |
 | Ctrl+Alt+F1 | Volta para o SKYPRO |
 | Sair pelo menu do app | Desliga o PC |
 
@@ -23,7 +24,7 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 
 - **Só Intel** (placas de vídeo integradas e Arc). Outros fabricantes não têm os drivers de vídeo incluídos.
 - **Ao vivo:** o login e o Wi-Fi não ficam salvos entre reinícios. Instalação no disco e dados persistentes ficam para uma próxima versão.
-- Não há tela de Wi-Fi dentro do app; use o Ctrl+Alt+F2.
+- A senha do Wi-Fi é digitada num **teclado físico** (ainda não há teclado na tela). Mouse e teclado USB ou Bluetooth funcionam.
 - **Ainda não foi testada em hardware real.** A receita foi escrita conforme os manuais do Debian 13, mas o primeiro boot pode revelar ajustes (drivers, resolução, áudio). Mande o que aparecer.
 
 ## Como é feita

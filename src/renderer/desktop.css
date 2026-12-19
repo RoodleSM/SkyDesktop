@@ -301,3 +301,34 @@ kbd { font: 600 10px var(--mono); padding: 2px 6px; border-radius: 5px; backgrou
 .home > .sec { margin-left: var(--gut) !important; margin-right: var(--gut) !important; }
 .nav span { white-space: nowrap; }
 .top { overflow: hidden; }
+
+/* ------------------------------------------------------------- Wi-Fi (SkyOS) */
+.wf-open { margin-top: 6px; height: 40px; padding: 0 18px; display: inline-flex; align-items: center; gap: 10px; border-radius: 12px; background: #ffffff10; border: 1px solid #ffffff22; color: #e7e1e5; font-size: 14px; font-weight: 600; }
+.wf-open:hover { background: #ffffff1c; } .wf-open svg { width: 18px; height: 18px; }
+#btn-wifi { margin-top: auto; } #btn-wifi + #btn-settings { margin-top: 0; }
+dialog.wifi { width: min(560px, 94vw); max-height: 90vh; margin: auto; border: 0; padding: 0; background: transparent; color: inherit; }
+dialog.wifi::backdrop { background: #000b; backdrop-filter: blur(6px); }
+.wf-card { display: flex; flex-direction: column; gap: 14px; padding: 22px; max-height: 90vh; border-radius: var(--r-lg); border: 1px solid #ffffff1f; background: linear-gradient(#1a171d, #100e12); box-shadow: 0 30px 80px #000c; }
+.wf-head { display: flex; align-items: center; gap: 14px; }
+.wf-ico { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: #e0203324; color: #ff6a78; flex: none; } .wf-ico svg { width: 24px; height: 24px; }
+.wf-titles { flex: 1; min-width: 0; } .wf-titles h3 { margin: 0; font-size: 20px; font-weight: 700; }
+.wf-state { margin: 2px 0 0; font-size: 13px; color: var(--muted); } .wf-state.ok { color: #4ade80; }
+.wf-x { width: 36px; height: 36px; border-radius: 10px; font-size: 22px; line-height: 1; background: #ffffff0f; border: 1px solid #ffffff1a; color: #fff; } .wf-x:hover { background: #ffffff1f; }
+.wf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 120px; max-height: 320px; }
+.wf-empty { padding: 28px 12px; text-align: center; color: var(--muted); font-size: 14px; }
+.wf-net { width: 100%; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-radius: 12px; background: #141217; border: 1px solid var(--line); color: #fff; font-size: 15px; text-align: left; }
+.wf-net:hover { border-color: #ffffff40; background: #1a171d; } .wf-net.sel { border-color: #ff3b4e; background: #1f1014; } .wf-net.use { border-color: #4ade8066; }
+.wf-sig { flex: none; display: grid; } .wf-bars { width: 22px; height: 22px; } .wf-bars rect { fill: #ffffff33; } .wf-bars rect.on { fill: #fff; }
+.wf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wf-tag { flex: none; font-size: 12px; color: #4ade80; display: grid; } .wf-tag svg { width: 16px; height: 16px; color: #9a9096; }
+.wf-pass { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: #0c0b0e; border: 1px solid #ffffff1a; }
+.wf-plabel { font-size: 13px; color: #cdc5ca; display: block; }
+.wf-pwrow { display: flex; gap: 8px; } .wf-pwrow input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: 10px; font-size: 16px; background: #141217; border: 1px solid #ffffff2a; color: #fff; outline: 0; }
+.wf-pwrow input:focus { border-color: #ff3b4e; box-shadow: 0 0 0 3px #e0203326; }
+.wf-eye { height: 44px; padding: 0 14px; border-radius: 10px; font-size: 13px; background: #ffffff10; border: 1px solid #ffffff22; color: #fff; }
+.wf-go { height: 44px; padding: 0 24px; border-radius: 10px; font-size: 14px; font-weight: 700; color: #fff; border: 0; background: linear-gradient(#f0283c, #b3101f); } .wf-go:hover { filter: brightness(1.12); }
+.wf-msg { margin: 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; background: #ffffff0f; color: #e7e1e5; }
+.wf-msg.err { background: #5a1420; color: #ffd9de; } .wf-msg.ok { background: #0f3320; color: #bff5d3; }
+.wf-foot { display: flex; align-items: center; gap: 10px; } .wf-sp { flex: 1; }
+.wf-btn { height: 42px; padding: 0 18px; border-radius: 12px; font-size: 14px; font-weight: 600; background: #ffffff10; border: 1px solid #ffffff22; color: #fff; } .wf-btn:hover { background: #ffffff1c; }
+dialog.wifi.busy .wf-card { cursor: progress; } .wf-card button:disabled, .wf-card input:disabled { opacity: .55; cursor: progress; }

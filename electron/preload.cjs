@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("gfnDesktop", {
   secureGet: call("secureGet"), secureSet: call("secureSet"), secureRemove: call("secureRemove"),
   openExternal: call("openExternal"), openLoginPage: call("openLoginPage"),
   linkListen: call("linkListen"), linkStop: call("linkStop"),
+  wifiStatus: call("wifiStatus"), wifiScan: call("wifiScan"), wifiConnect: call("wifiConnect"), wifiRadio: call("wifiRadio"),
   setImmersive: call("setImmersive"), toggleFullscreen: call("toggleFullscreen"), exit: call("exit"),
   on(event, cb) {
     if (!listeners.has(event)) listeners.set(event, new Set());

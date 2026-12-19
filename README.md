@@ -23,7 +23,7 @@ Baseado no protocolo estudado no [OpenNOW](https://github.com/OpenCloudGaming/Op
 
 ## SkyOS: ISO bootável para PC Intel
 
-O repositório também gera uma ISO (Debian 13 + Cage) que liga direto no SKYPRO em tela cheia, no estilo do modo jogo do SteamOS. Veja `iso/README.md`. No GitHub: **Actions → ISO → Run workflow**.
+O repositório também gera uma ISO (Debian 13 + Cage) que liga direto no SKYPRO em tela cheia, no estilo do modo jogo do SteamOS. Ele tem tela gráfica de Wi-Fi dentro do app (NetworkManager). Veja `iso/README.md`. No GitHub: **Actions → ISO → Run workflow**.
 
 ## Como funciona
 

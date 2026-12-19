@@ -6,6 +6,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const https = require("node:https");
 const http = require("node:http");
+const { execFile } = require("node:child_process");
 const WebSocket = require("ws");
 
 const ALLOWED_SUFFIXES = ["nvidia.com", "nvidiagrid.net", "geforcenow.com", "geforce.com"];
@@ -124,6 +125,41 @@ handle("gfn:linkListen", async (o) => {
   throw new Error("no free callback port");
 });
 handle("gfn:linkStop", () => stopLink());
+
+
+// ---------------------------------------------------------------- Wi-Fi (NetworkManager / nmcli, só no Linux)
+// O renderer interpreta a saída (src/core/wifi.ts); aqui só rodamos o nmcli, sem shell e com argumentos validados.
+const nmcli = (args, timeout = 20000) => new Promise((resolve) => {
+  execFile("nmcli", args, { timeout, env: { ...process.env, LC_ALL: "C" } }, (err, stdout, stderr) => resolve({
+    ok: !err, missing: !!(err && err.code === "ENOENT"), out: String(stdout || ""), err: String(stderr || (err && err.message) || "").trim(),
+  }));
+});
+handle("gfn:wifiStatus", async () => {
+  if (process.platform !== "linux") return { available: false };
+  const [dev, radio] = await Promise.all([
+    nmcli(["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"], 8000),
+    nmcli(["radio", "wifi"], 8000),
+  ]);
+  if (dev.missing || !dev.ok) return { available: false };
+  return { available: true, devices: dev.out, radio: radio.out };
+});
+handle("gfn:wifiScan", async (o) => {
+  const r = await nmcli(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", o.rescan === false ? "no" : "yes"], 25000);
+  return { ok: r.ok, out: r.out, err: r.err };
+});
+handle("gfn:wifiConnect", async (o) => {
+  const ssid = String(o.ssid ?? "");
+  const password = o.password == null ? "" : String(o.password);
+  if (!ssid || Buffer.byteLength(ssid) > 32 || ssid.startsWith("-") || /[\0\n\r]/.test(ssid)) return { ok: false, err: "invalid ssid" };
+  if (password.length > 128 || /[\0\n\r]/.test(password)) return { ok: false, err: "invalid password" };
+  const args = ["--wait", "40", "device", "wifi", "connect", ssid];
+  if (password) args.push("password", password);
+  const r = await nmcli(args, 60000);
+  // Senha errada deixa um perfil quebrado salvo: remove, para a próxima tentativa começar limpa.
+  if (!r.ok) await nmcli(["connection", "delete", "id", ssid], 8000);
+  return { ok: r.ok, err: r.err || r.out };
+});
+handle("gfn:wifiRadio", async (o) => { const r = await nmcli(["radio", "wifi", o.on ? "on" : "off"], 8000); return { ok: r.ok, err: r.err }; });
 
 // ---------------------------------------------------------------- Janela
 let blockerId = null;
