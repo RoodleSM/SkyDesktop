@@ -21,6 +21,10 @@ Baseado no protocolo estudado no [OpenNOW](https://github.com/OpenCloudGaming/Op
 
 **Atalhos:** / busca · Enter joga o jogo em destaque · Ctrl+K busca na Loja · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q menu de saída · Esc volta/fecha janelas (no stream o Esc vai para o jogo).
 
+## SkyOS: ISO bootável para PC Intel
+
+O repositório também gera uma ISO (Debian 13 + Cage) que liga direto no SKYPRO em tela cheia, no estilo do modo jogo do SteamOS. Veja `iso/README.md`. No GitHub: **Actions → ISO → Run workflow**.
+
 ## Como funciona
 
 ```

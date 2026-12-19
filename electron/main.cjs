@@ -21,6 +21,8 @@ const wssAllowed = (raw) => {
   try { const u = new URL(raw); return u.protocol === "wss:" && !!u.hostname && !u.username && !u.password && !u.hash; } catch { return false; }
 };
 
+// Modo kiosk (SkyOS): janela sempre em tela cheia dentro do Cage.
+const KIOSK = process.env.SKYPRO_KIOSK === "1";
 let win = null;
 const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
 const isMain = (e) => win && !win.isDestroyed() && e.sender === win.webContents;
@@ -132,12 +134,12 @@ const setImmersive = (on) => {
   if (!on && blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
 };
 handle("gfn:setImmersive", (o) => setImmersive(!!o.on));
-handle("gfn:toggleFullscreen", () => { if (win && !win.isDestroyed()) win.setFullScreen(!win.isFullScreen()); });
+handle("gfn:toggleFullscreen", () => { if (!KIOSK && win && !win.isDestroyed()) win.setFullScreen(!win.isFullScreen()); });
 handle("gfn:exit", () => app.quit());
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 720, minWidth: 800, minHeight: 500, backgroundColor: "#0b0d10", title: "SKYPRO", autoHideMenuBar: true,
+    width: 1280, height: 720, minWidth: 800, minHeight: 500, backgroundColor: "#0b0d10", title: "SKYPRO", autoHideMenuBar: true, fullscreen: KIOSK,
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: "no-user-gesture-required" },
   });
   win.removeMenu();
@@ -153,6 +155,8 @@ if (!lock) app.quit();
 else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
+    // Sem chaveiro (gnome-keyring/kwallet) no SkyOS: guarda o token no cofre local em vez de falhar.
+    if (KIOSK && process.platform === "linux") { try { safeStorage.setUsePlainTextEncryption(true); } catch { /* versão sem a API */ } }
     // Só o necessário: mouse capturado, tela cheia e gamepad. Câmera/microfone/etc. negados.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(["pointerLock", "fullscreen"].includes(permission)));
     createWindow();

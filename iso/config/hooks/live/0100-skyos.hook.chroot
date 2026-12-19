@@ -1,0 +1,27 @@
+#!/bin/sh
+# Ajustes finais dentro do chroot (rodam uma vez, na construção da ISO).
+set -e
+
+# O zip/Windows pode perder a permissão de execução.
+chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-wifi
+chmod 644 /etc/skel/.bash_profile
+
+# O Chromium do Electron precisa do sandbox; garante o bit SUID caso o kernel bloqueie user namespaces.
+[ -f /opt/SKYPRO/chrome-sandbox ] && chmod 4755 /opt/SKYPRO/chrome-sandbox || true
+
+systemctl enable NetworkManager.service bluetooth.service || true
+systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
+
+# Firmware Intel extra (os nomes dos pacotes mudam entre versões; se faltar, segue sem ele).
+apt-get install -y --no-install-recommends firmware-intel-graphics firmware-intel-misc firmware-intel-sound || true
+
+# Não suspender nem ignorar o PC por inatividade ou por fechar a tampa.
+mkdir -p /etc/systemd/logind.conf.d
+cat > /etc/systemd/logind.conf.d/skyos.conf <<'CONF'
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+IdleAction=ignore
+CONF
+
+: > /etc/motd
