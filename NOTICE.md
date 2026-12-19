@@ -9,4 +9,4 @@
 
 ## Design da interface
 
-O visual "Nocturne" (sidebar compacta, topo com busca, card de jogo em destaque, capas 2:3 e barra de atalhos) foi inspirado no layout do OpenNOW (MIT, © 2025 Zortos), https://github.com/OpenCloudGaming/OpenNOW. Apenas o desenho foi reproduzido em HTML/CSS; o código (Qt/QML/Rust), os ícones e a marca do OpenNOW não são usados.
+O layout da interface (sidebar compacta, topo com busca, card de jogo em destaque, capas 2:3 e barra de atalhos) foi inspirado no OpenNOW (MIT, © 2025 Zortos), https://github.com/OpenCloudGaming/OpenNOW. Apenas o desenho foi reproduzido em HTML/CSS; o código (Qt/QML/Rust), os ícones e a marca do OpenNOW não são usados.

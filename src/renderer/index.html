@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src 'self' blob:; connect-src 'self' https://localhost http://localhost; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#070b12" />
+  <meta name="theme-color" content="#0b0d10" />
   <title>SKYPRO</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="desktop.css" />
@@ -59,6 +59,7 @@
 
     <header class="top">
       <div class="brand" aria-label="SKYPRO"><img class="brand-logo" src="skypro.webp" alt="" /><b class="wordmark">SKYPRO</b></div>
+    <button id="sb-toggle" class="sb-toggle" type="button" title="Expandir menu" aria-label="Expandir menu"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 5v14" stroke="currentColor" stroke-width="2"/></svg></button>
       <nav class="pill" role="tablist" aria-label="Navegação">
         <i class="nav-ind" id="nav-ind" aria-hidden="true"></i>
         <button id="nav-home" title="Início" class="nav on" role="tab" aria-selected="true" aria-label="Início"><svg viewBox="0 0 24 24"><path d="M12 3.2 2.5 11.6c-.5.4-.2 1.2.4 1.2H5V20c0 .6.4 1 1 1h4v-5.5h4V21h4c.6 0 1-.4 1-1v-7.2h2.1c.6 0 .9-.8.4-1.2z" fill="currentColor"/></svg><span>Início</span></button>
@@ -75,7 +76,7 @@
     </div>
 
     <main id="page-home" class="page home">
-      <header class="topbar"><h2 class="tb-title">Início</h2><i class="sp"></i>
+      <header class="topbar"><h2 class="tb-title">Início</h2><small id="tb-count" class="tb-count"></small><i class="sp"></i>
         <label class="search tb-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="home-search" type="search" placeholder="Buscar na loja…" autocomplete="off" /><kbd>/</kbd></label>
       </header>
       <section id="chero" class="chero" hidden>
@@ -135,6 +136,7 @@
     <footer class="hintbar">
       <span class="kh"><kbd>/</kbd> Buscar</span><span class="kh"><kbd>Ctrl K</kbd> Loja</span><span class="kh"><kbd>Enter</kbd> Jogar</span><span class="kh"><kbd>F11</kbd> Tela cheia</span><span class="kh"><kbd>Esc</kbd> Voltar</span>
       <i class="sp"></i>
+      <span class="tag"><i></i>GeForce NOW<b>|</b>Tema SKYPRO</span>
       <div class="status" aria-hidden="true">
         <svg id="st-wifi" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.3a10.5 10.5 0 0 1 14 0M8.2 15.7a6 6 0 0 1 7.6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></svg>
         <svg id="st-bt" class="dim" viewBox="0 0 24 24"><path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>

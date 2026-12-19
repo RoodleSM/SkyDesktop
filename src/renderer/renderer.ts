@@ -364,6 +364,7 @@ async function renderHome() {
   const box = $("recent");
   const draw = (library: Game[]) => {
     if (seq !== homeSeq) return;
+    $("tb-count").textContent = `${library.length} jogos`;
     const { items, played } = homeItems(library);
     if (!items.length) {
       showHero();

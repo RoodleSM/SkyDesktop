@@ -47,3 +47,13 @@ document.getElementById("home-search")?.addEventListener("keydown", (e) => {
     input.value = "";
   }, 0);
 });
+
+// ---- sidebar: botão expande/recolhe e lembra a escolha ----
+{
+  const KEY = "skypro.sidebar";
+  const lib = document.getElementById("view-library");
+  const btn = document.getElementById("sb-toggle");
+  const apply = (open: boolean) => { lib?.classList.toggle("sb-open", open); btn?.setAttribute("aria-label", open ? "Recolher menu" : "Expandir menu"); btn?.setAttribute("title", open ? "Recolher menu" : "Expandir menu"); };
+  try { apply(localStorage.getItem(KEY) === "1"); } catch { /* sem armazenamento */ }
+  btn?.addEventListener("click", () => { const open = !lib?.classList.contains("sb-open"); apply(open); try { localStorage.setItem(KEY, open ? "1" : "0"); } catch { /* ignora */ } });
+}
