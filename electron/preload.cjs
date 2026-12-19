@@ -1,0 +1,18 @@
+"use strict";
+const { contextBridge, ipcRenderer } = require("electron");
+const call = (name) => (arg) => ipcRenderer.invoke("gfn:" + name, arg);
+const listeners = new Map(); // evento → Set<cb>
+ipcRenderer.on("gfn:event", (_e, { event, data }) => { for (const cb of listeners.get(event) ?? []) cb(data); });
+
+contextBridge.exposeInMainWorld("gfnDesktop", {
+  http: call("http"), wsOpen: call("wsOpen"), wsSend: call("wsSend"), wsClose: call("wsClose"),
+  secureGet: call("secureGet"), secureSet: call("secureSet"), secureRemove: call("secureRemove"),
+  openExternal: call("openExternal"), openLoginPage: call("openLoginPage"),
+  linkListen: call("linkListen"), linkStop: call("linkStop"),
+  setImmersive: call("setImmersive"), toggleFullscreen: call("toggleFullscreen"), exit: call("exit"),
+  on(event, cb) {
+    if (!listeners.has(event)) listeners.set(event, new Set());
+    listeners.get(event).add(cb);
+    return () => listeners.get(event)?.delete(cb);
+  },
+});
