@@ -263,7 +263,7 @@ let page: Page = "home";
 const NAV: Record<Page, string> = { home: "nav-home", lib: "nav-lib", store: "nav-store" };
 const ORDER: Record<Page, number> = { home: 0, lib: 1, store: 2 };
 const pill = document.querySelector<HTMLElement>(".pill")!;
-function syncNav(animate: boolean, forward: boolean) { placeIndicator($("nav-ind"), pill, $(NAV[page]), "x", animate, forward); }
+function syncNav(animate: boolean, forward: boolean) { placeIndicator($("nav-ind"), pill, $(NAV[page]), "y", animate, forward); }
 window.addEventListener("resize", () => syncNav(false, true));
 function setPage(p: Page) {
   const prev = page;
