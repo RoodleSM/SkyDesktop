@@ -17,9 +17,9 @@ Baseado no protocolo estudado no [OpenNOW](https://github.com/OpenCloudGaming/Op
 - Animações e modo gelatina (Configurações → Aparência).
 - Sair pelo menu encerra a sessão na nuvem. Se a conexão cair ou o app fechar, a sessão **continua aberta**: ao voltar aparece "Retomar/Encerrar".
 
-**Interface:** layout de desktop com barra lateral (Início, Minha biblioteca, Loja, Configurações), grade responsiva de jogos, login em duas colunas e barra lateral compacta em janelas estreitas. O estilo fica em `src/renderer/desktop.css`, por cima do `styles.css` base. A roda do mouse rola as fileiras horizontais.
+**Interface:** visual "Nocturne", inspirado no layout do OpenNOW: barra lateral compacta só com ícones, topo com busca, card grande "Continuar jogando" com a arte do jogo de fundo, capas 2:3 com botão Jogar ao passar o mouse, filtros em chips e barra de atalhos embaixo. Login em duas colunas. O estilo fica em `src/renderer/desktop.css`, por cima do `styles.css` base. A roda do mouse rola as fileiras horizontais.
 
-**Atalhos:** Ctrl+K busca na Loja · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q menu de saída · Esc volta/fecha janelas (no stream o Esc vai para o jogo).
+**Atalhos:** / busca · Enter joga o jogo em destaque · Ctrl+K busca na Loja · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q menu de saída · Esc volta/fecha janelas (no stream o Esc vai para o jogo).
 
 ## Como funciona
 

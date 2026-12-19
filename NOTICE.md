@@ -5,3 +5,8 @@
 - O protocolo (login por device flow, CloudMatch, signaling, SDP `nvstSdp`, formato de input, mapeamento de gamepad)
   foi portado do [OpenNOW](https://github.com/OpenCloudGaming/OpenNOW) (licença MIT). Cada módulo em `src/engine`
   indica o arquivo Rust de origem. O aviso de copyright do OpenNOW (© 2025 Zortos, MIT) está em `LICENSE-OpenNOW` e deve acompanhar qualquer redistribuição.
+
+
+## Design da interface
+
+O visual "Nocturne" (sidebar compacta, topo com busca, card de jogo em destaque, capas 2:3 e barra de atalhos) foi inspirado no layout do OpenNOW (MIT, © 2025 Zortos), https://github.com/OpenCloudGaming/OpenNOW. Apenas o desenho foi reproduzido em HTML/CSS; o código (Qt/QML/Rust), os ícones e a marca do OpenNOW não são usados.

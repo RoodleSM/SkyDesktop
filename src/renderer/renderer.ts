@@ -321,7 +321,29 @@ function pcard(g: Game, first: boolean, label: string): HTMLElement {
   b.addEventListener("click", () => void play(g.id, g.title, g.imageUrl, g.altId));
   return b;
 }
-const HOME_MAX = 5;
+const HOME_MAX = 12;
+/** Arte do jogo em destaque vira o fundo desfocado da janela (como no OpenNOW). */
+function setAmbient(url?: string) {
+  const lib = $("view-library");
+  if (url) lib.style.setProperty("--amb", `url("${url.replace(/["\\]/g, "")}")`); else lib.style.removeProperty("--amb");
+}
+/** Card grande "Continuar jogando"; sem jogo, volta o banner de apresentação. */
+function showHero(g?: Game, played = false) {
+  $("chero").hidden = !g; $("hero").hidden = !!g;
+  setAmbient(g?.imageUrl);
+  if (!g) return;
+  $("chero-kicker").textContent = played ? "CONTINUAR JOGANDO" : "DA SUA BIBLIOTECA";
+  $("chero-title").textContent = g.title;
+  $("chero-meta").textContent = played ? "Jogado recentemente neste app" : "Pronto para jogar na nuvem";
+  const img = $<HTMLImageElement>("chero-img");
+  if (g.imageUrl) { img.src = g.imageUrl; img.hidden = false; } else { img.removeAttribute("src"); img.hidden = true; }
+  $("chero-start").onclick = () => void play(g.id, g.title, g.imageUrl, g.altId);
+  $("chero-details").onclick = () => setPage("lib");
+  void api.settings.get().then((st) => {
+    const h = Number(String(st.resolution).split("x")[1]) || "";
+    $("chero-chip").lastElementChild!.textContent = `${h}p · ${st.fps} fps · ${st.codec}`;
+  }).catch(() => undefined);
+}
 let homeSeq = 0;
 function homeHint(text: string, action?: [string, () => void]): HTMLElement {
   const d = document.createElement("div"); d.className = "recent-hint";
@@ -344,14 +366,18 @@ async function renderHome() {
     if (seq !== homeSeq) return;
     const { items, played } = homeItems(library);
     if (!items.length) {
+      showHero();
       box.replaceChildren(homeHint("Sua biblioteca está vazia. Vincule suas lojas (Steam, Epic, Ubisoft…) e sincronize para os seus jogos aparecerem aqui.", ["Vincular contas", () => $("btn-accounts").click()]));
       return;
     }
-    box.replaceChildren(...items.map((g, i) => pcard(g, i === 0, i < played ? "Continuar" : "Jogar")));
+    showHero(items[0], played > 0);
+    const more = items.slice(1);
+    $("sec-recent").hidden = box.hidden = !more.length;
+    box.replaceChildren(...more.map((g, i) => pcard(g, false, i + 1 < played ? "Continuar" : "Jogar")));
     stagger(box.children);
   };
   const cached = !!mineCache;
-  if (mineCache) draw(mineCache); else box.replaceChildren(homeHint("Carregando a sua biblioteca…"));
+  if (mineCache) draw(mineCache); else { showHero(); $("sec-recent").hidden = box.hidden = false; box.replaceChildren(homeHint("Carregando a sua biblioteca…")); }
   try { mineCache ??= await api.library.list(); if (!cached) draw(mineCache); }
   catch (e) { if (seq === homeSeq && !mineCache) box.replaceChildren(homeHint(`Não foi possível carregar a sua biblioteca: ${cleanError(e)}`, ["Tentar de novo", () => void renderHome()])); }
 }

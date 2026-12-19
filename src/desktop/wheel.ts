@@ -18,3 +18,32 @@ window.addEventListener("keydown", (e) => {
   document.getElementById("nav-store")?.click();
   setTimeout(() => document.getElementById("search")?.focus(), 0);
 });
+
+// ---- atalhos no estilo OpenNOW: "/" busca, Enter joga o jogo em destaque, Enter na busca da Início abre a Loja ----
+const typing = (el: Element | null) => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el as HTMLElement).isContentEditable);
+const libraryOpen = () => { const l = document.getElementById("view-library"); return !!l && !l.hidden && !document.querySelector("dialog[open]"); };
+
+window.addEventListener("keydown", (e) => {
+  if (!libraryOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "/" && !typing(document.activeElement)) {
+    e.preventDefault();
+    const home = !document.getElementById("page-home")?.hidden;
+    document.getElementById(home ? "home-search" : "search")?.focus();
+  } else if (e.key === "Enter" && document.activeElement === document.body) {
+    const start = document.getElementById("chero-start");
+    if (start && !document.getElementById("chero")?.hidden && !document.getElementById("page-home")?.hidden) { e.preventDefault(); start.click(); }
+  }
+});
+
+document.getElementById("home-search")?.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const input = e.currentTarget as HTMLInputElement;
+  const q = input.value.trim();
+  document.getElementById("nav-store")?.click();
+  setTimeout(() => {
+    const s = document.getElementById("search") as HTMLInputElement | null;
+    if (!s) return;
+    s.value = q; s.dispatchEvent(new Event("input", { bubbles: true })); s.focus();
+    input.value = "";
+  }, 0);
+});
