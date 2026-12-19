@@ -13,8 +13,9 @@
     "build": "node scripts/build-desktop.mjs",
     "test": "tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
     "desktop": "npm run build && electron .",
-    "desktop:dist": "NODE_ENV=production npm run build && electron-builder",
-    "desktop:dist:win": "NODE_ENV=production npm run build && electron-builder --win"
+    "desktop:dist": "npm run build:prod && electron-builder --publish never",
+    "desktop:dist:win": "npm run build:prod && electron-builder --win --publish never",
+    "build:prod": "node scripts/build-desktop.mjs --production"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -54,7 +55,8 @@
         "AppImage",
         "deb"
       ],
-      "category": "Game"
+      "category": "Game",
+      "maintainer": "RoodleSM <RoodleSM@users.noreply.github.com>"
     },
     "mac": {
       "target": [
@@ -62,5 +64,10 @@
       ],
       "category": "public.app-category.games"
     }
-  }
+  },
+  "author": {
+    "name": "RoodleSM",
+    "email": "RoodleSM@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/RoodleSM/SkyDesktop"
 }

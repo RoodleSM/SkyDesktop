@@ -9,7 +9,7 @@ mkdirSync("www-desktop", { recursive: true });
 await build({
   entryPoints: ["src/desktop/boot.ts"],
   outfile: "www-desktop/renderer.js",
-  bundle: true, format: "iife", platform: "browser", target: "chrome120", sourcemap: false, minify: process.env.NODE_ENV === "production",
+  bundle: true, format: "iife", platform: "browser", target: "chrome120", sourcemap: false, minify: process.argv.includes("--production"),
   alias: { "node:events": require.resolve("events/"), events: require.resolve("events/") },
   inject: ["scripts/buffer-shim.mjs"],
   define: { global: "globalThis" },
