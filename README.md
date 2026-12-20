@@ -8,6 +8,7 @@ Baseado no protocolo estudado no [OpenNOW](https://github.com/OpenCloudGaming/Op
 
 ## Recursos
 
+- Sem tela de login inicial: o app abre na Início e o login fica na aba **Conta** (código/QR, foto e nome do perfil). A Loja funciona sem login; biblioteca e jogos pedem login.
 - Login por código/QR (device flow da NVIDIA); tokens guardados com `safeStorage` (DPAPI no Windows, Keychain no macOS, libsecret no Linux).
 - Catálogo público de jogos + busca; iniciar por ID de app.
 - **Minha biblioteca + Contas de jogos** (Configurações → *Contas de jogos*): Epic, Ubisoft, GOG, Xbox, Battle.net etc. Steam só sincroniza.
@@ -23,7 +24,7 @@ Baseado no protocolo estudado no [OpenNOW](https://github.com/OpenCloudGaming/Op
 
 ## SkyOS: ISO bootável para PC Intel
 
-O repositório também gera uma ISO (Debian 13 + Cage) que liga direto no SKYPRO em tela cheia, no estilo do modo jogo do SteamOS. Ele tem tela gráfica de Wi-Fi dentro do app (NetworkManager). Veja `iso/README.md`. No GitHub: **Actions → ISO → Run workflow**.
+O repositório também gera uma ISO (Debian 13 + Cage) que liga direto no SKYPRO em tela cheia, no estilo do modo jogo do SteamOS. Ele tem tela gráfica de Wi-Fi e de Bluetooth dentro do app (NetworkManager e BlueZ). Veja `iso/README.md`. No GitHub: **Actions → ISO → Run workflow**.
 
 ## Como funciona
 

@@ -3,6 +3,7 @@ import { StreamSession } from "../engine/stream.js";
 import type { AccountConnection, Game, MobileApi, PreparedSession } from "../core/api.js";
 import type { StreamSettings } from "../engine/types.js";
 import { attachCapture } from "./capture.js";
+import { initialsOf, type AuthProfile } from "../core/profile.js";
 import { attachMobileControls, type MobileControls } from "./mobileControls.js";
 import { safeKV } from "../mobile/api.js";
 import { loadPrefs, savePrefs, DEFAULT_PREFS } from "./prefs.js";
@@ -13,10 +14,10 @@ import { cleanError, progressText } from "./progress.js";
 
 const api: MobileApi = window.gfn;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const views = ["login", "library", "launch", "stream"] as const;
+const views = ["library", "launch", "stream"] as const;
 const show = (name: (typeof views)[number]) => {
   views.forEach((v) => ($(`view-${v}`).hidden = v !== name));
-  if (name === "login" || name === "library") replay($(`view-${name}`), "venter", 600);
+  if (name === "library") replay($(`view-${name}`), "venter", 600);
 };
 
 // ---------- animações (Aparência: "Animações de navegação" e "Modo gelatina") ----------
@@ -41,13 +42,83 @@ function toast(message: string) {
   toastTimer = setTimeout(() => (el.hidden = true), 15000);
 }
 
+
+// ---------- conta e perfil ----------
+const AV_KEYS = { photo: "skypro.avatar", nick: "skypro.nick", color: "skypro.avatarColor" };
+const AV_COLORS: [string, string][] = [["#e02033", "#6b0f1a"], ["#7c3aed", "#2e1065"], ["#0ea5e9", "#0c4a6e"], ["#10b981", "#064e3b"], ["#f59e0b", "#78350f"], ["#ec4899", "#831843"]];
+let signedIn = false;
+let profile: AuthProfile | null = null;
+const kvGet = (k: string) => { try { return safeKV().getItem(k); } catch { return null; } };
+const kvSet = (k: string, v: string) => { try { safeKV().setItem(k, v); } catch { toast("Não foi possível salvar neste aparelho."); } };
+const displayName = () => (kvGet(AV_KEYS.nick)?.trim() || profile?.name || profile?.email?.split("@")[0] || "Jogador");
+const avatarSrc = () => { const p = kvGet(AV_KEYS.photo); return p && p.startsWith("data:image/") ? p : profile?.picture; };
+const avatarColor = () => AV_COLORS[Math.min(AV_COLORS.length - 1, Math.max(0, Number(kvGet(AV_KEYS.color)) || 0))];
+function paintAvatars() {
+  const src = signedIn ? avatarSrc() : undefined;
+  const initial = signedIn ? initialsOf(displayName()) : "?";
+  const [c1, c2] = signedIn ? avatarColor() : ["#3a363d", "#1d1b20"];
+  document.querySelectorAll<HTMLElement>(".avatar").forEach((a) => {
+    a.style.setProperty("--av1", c1); a.style.setProperty("--av2", c2);
+    const img = a.querySelector("img"), b = a.querySelector("b");
+    if (b) b.textContent = initial;
+    if (img) { if (src) { img.src = src; img.hidden = false; } else { img.removeAttribute("src"); img.hidden = true; } }
+  });
+  $("acc-photo-rm").hidden = !kvGet(AV_KEYS.photo);
+  document.querySelectorAll<HTMLElement>(".acc-colors button").forEach((b, i) => b.classList.toggle("on", i === (Number(kvGet(AV_KEYS.color)) || 0)));
+}
+async function refreshAccount() {
+  try {
+    signedIn = (await api.auth.status()).signedIn;
+    profile = signedIn ? await api.auth.profile() : null;
+  } catch { signedIn = false; profile = null; }
+  $("acc-in").hidden = !signedIn; $("acc-out").hidden = signedIn;
+  $("nav-acc").title = signedIn ? displayName() : "Entrar";
+  $<HTMLInputElement>("acc-nick").value = signedIn ? displayName() : "";
+  $("acc-email").textContent = profile?.email ?? "";
+  $("acc-email").hidden = !profile?.email;
+  paintAvatars();
+}
+/** Recorta no centro e reduz para 256x256 (JPEG): fica pequeno e cabe no armazenamento do app. */
+async function photoToDataUrl(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height), size = 256;
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  c.getContext("2d")!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  bmp.close?.();
+  return c.toDataURL("image/jpeg", 0.85);
+}
+AV_COLORS.forEach(([c1, c2], i) => {
+  const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-label", `Cor ${i + 1}`);
+  b.style.background = `linear-gradient(135deg, ${c1}, ${c2})`;
+  b.addEventListener("click", () => { kvSet(AV_KEYS.color, String(i)); paintAvatars(); });
+  $("acc-colors").append(b);
+});
+$("acc-photo").addEventListener("click", () => $("acc-file").click());
+$("acc-avatar").addEventListener("click", () => $("acc-file").click());
+$("acc-file").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement; const f = input.files?.[0]; input.value = "";
+  if (!f) return;
+  if (!f.type.startsWith("image/")) { toast("Escolha um arquivo de imagem."); return; }
+  try { kvSet(AV_KEYS.photo, await photoToDataUrl(f)); paintAvatars(); } catch { toast("Não foi possível usar essa imagem."); }
+});
+$("acc-photo-rm").addEventListener("click", () => { try { safeKV().removeItem(AV_KEYS.photo); } catch { /* ignora */ } paintAvatars(); });
+$<HTMLInputElement>("acc-nick").addEventListener("change", (e) => {
+  const v = (e.target as HTMLInputElement).value.trim().slice(0, 24);
+  if (v) kvSet(AV_KEYS.nick, v); else { try { safeKV().removeItem(AV_KEYS.nick); } catch { /* ignora */ } }
+  void refreshAccount();
+});
+$("acc-games").addEventListener("click", () => $("btn-accounts").click());
+$("acc-logout").addEventListener("click", () => void doLogout());
+$("tb-avatar").addEventListener("click", () => setPage("acc"));
+
 // ---------- login ----------
 let challengeUrl = "";
 let autoOpen = false;
 api.auth.onChallenge(async (c) => {
   challengeUrl = c.verificationUriComplete;
   // Fluxo de celular: o login já abre no navegador com o código preenchido (sem digitar nem escanear).
-  if (autoOpen) { autoOpen = false; void api.openExternal(challengeUrl); }
+  if (autoOpen) { autoOpen = false; void api.openExternal(challengeUrl).catch(() => undefined); }
+  $("verify-uri").textContent = c.verificationUri;
   $("user-code").textContent = c.userCode;
   try { $<HTMLImageElement>("qr").src = await QRCode.toDataURL(c.verificationUriComplete, { margin: 1, width: 180 }); } catch { /* sem QR: o código basta */ }
   $("challenge").hidden = false;
@@ -59,7 +130,11 @@ async function doLogin(resume = false) {
   try {
     await api.auth.login(resume);
     $("challenge").hidden = true;
-    await enterLibrary();
+    mineCache = undefined;
+    await refreshAccount();
+    void refreshRemote();
+    setPage("home");
+    toast("Login feito. Bem-vindo!");
   } catch (e) {
     const m = cleanError(e);
     if (!/cancel/i.test(m)) toast(`Login falhou: ${m}`);
@@ -67,12 +142,20 @@ async function doLogin(resume = false) {
   } finally { $<HTMLButtonElement>("btn-login").disabled = false; }
 }
 $("btn-login").addEventListener("click", () => void doLogin());
-$("btn-open-login").addEventListener("click", () => void api.openExternal(challengeUrl));
+$("btn-open-login").addEventListener("click", () => void api.openExternal(challengeUrl).catch(() => toast("Não há navegador neste aparelho: use o QR code ou o código.")));
 $("btn-copy-code").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("user-code").textContent ?? ""); toast("Código copiado."); } catch { toast("Não foi possível copiar; digite o código."); }
 });
 $("btn-cancel-login").addEventListener("click", () => void api.auth.cancel());
-$("btn-logout").addEventListener("click", async () => { $<HTMLDialogElement>("settings").close(); await api.auth.logout(); page = "home"; show("login"); });
+async function doLogout() {
+  try { await api.auth.logout(); } catch (e) { toast(cleanError(e)); }
+  for (const k of [AV_KEYS.photo, AV_KEYS.nick]) { try { safeKV().removeItem(k); } catch { /* ignora */ } }
+  mineCache = undefined;
+  await refreshAccount();
+  $("resume-banner").hidden = true;
+  setPage("acc");
+}
+$("btn-logout").addEventListener("click", () => { $<HTMLDialogElement>("settings").close(); void doLogout(); });
 
 // ---------- biblioteca ----------
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -242,6 +325,12 @@ async function renderStore() {
 }
 async function renderMine() {
   const seq = ++searchSeq;
+  if (!signedIn) {
+    $("chips").hidden = true; $("store-sections").hidden = true; $("results").hidden = false; $("grid").replaceChildren();
+    $("results-back").hidden = true; $("results-title").textContent = "";
+    $("library-status").textContent = "Entre na sua conta NVIDIA (aba Conta) para ver a sua biblioteca.";
+    return;
+  }
   $("chips").hidden = true; $("store-sections").hidden = true;
   $("results-back").hidden = true; $("results-title").textContent = "";
   $("library-status").textContent = "Carregando…";
@@ -258,10 +347,10 @@ async function renderMine() {
 }
 function loadLibrary(_query?: string) { return libMode === "mine" ? renderMine() : renderStore(); }
 
-type Page = "home" | "lib" | "store";
+type Page = "home" | "lib" | "store" | "acc";
 let page: Page = "home";
-const NAV: Record<Page, string> = { home: "nav-home", lib: "nav-lib", store: "nav-store" };
-const ORDER: Record<Page, number> = { home: 0, lib: 1, store: 2 };
+const NAV: Record<Page, string> = { home: "nav-home", lib: "nav-lib", store: "nav-store", acc: "nav-acc" };
+const ORDER: Record<Page, number> = { home: 0, lib: 1, store: 2, acc: 3 };
 const pill = document.querySelector<HTMLElement>(".pill")!;
 function syncNav(animate: boolean, forward: boolean) { placeIndicator($("nav-ind"), pill, $(NAV[page]), "y", animate, forward); }
 window.addEventListener("resize", () => syncNav(false, true));
@@ -274,11 +363,13 @@ function setPage(p: Page) {
     $(NAV[k]).setAttribute("aria-selected", String(k === p));
   }
   $("page-home").hidden = p !== "home";
-  $("page-grid").hidden = p === "home";
+  $("page-grid").hidden = p !== "lib" && p !== "store";
+  $("page-account").hidden = p !== "acc";
   const forward = ORDER[p] > ORDER[prev];
   syncNav(changed, forward);
-  if (changed) { const pg = p === "home" ? $("page-home") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
+  if (changed) { const pg = p === "home" ? $("page-home") : p === "acc" ? $("page-account") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
   if (p === "home") { void renderHome(); return; }
+  if (p === "acc") { void refreshAccount(); return; }
   libMode = p === "lib" ? "mine" : "catalog";
   if (changed) { $<HTMLInputElement>("search").value = ""; chip = "all"; cat = undefined; resultsMode = undefined; }
   $("grid-title").textContent = p === "lib" ? "Minha biblioteca" : "Loja";
@@ -288,6 +379,7 @@ function setPage(p: Page) {
 $("nav-home").addEventListener("click", () => setPage("home"));
 $("nav-lib").addEventListener("click", () => setPage("lib"));
 $("nav-store").addEventListener("click", () => setPage("store"));
+$("nav-acc").addEventListener("click", () => setPage("acc"));
 
 // ---------- início: "Continue jogando" + descobertas ----------
 const RECENT_KEY = "gfn.recent";
@@ -362,6 +454,11 @@ function homeItems(library: Game[]): { items: Game[]; played: number } {
 async function renderHome() {
   const seq = ++homeSeq;
   const box = $("recent");
+  if (!signedIn) {
+    showHero(); $("tb-count").textContent = ""; $("sec-recent").hidden = box.hidden = false;
+    box.replaceChildren(homeHint("Entre na sua conta NVIDIA para ver a sua biblioteca e jogar. A Loja já está liberada.", ["Entrar", () => setPage("acc")]));
+    return;
+  }
   const draw = (library: Game[]) => {
     if (seq !== homeSeq) return;
     $("tb-count").textContent = `${library.length} jogos`;
@@ -442,7 +539,7 @@ $("resume-end").addEventListener("click", async () => {
   $("resume-banner").hidden = true;
   try { await api.session.endRemote(); toast("Sessão encerrada."); } catch (e) { toast(cleanError(e)); await refreshRemote(); }
 });
-async function enterLibrary() { show("library"); void refreshRemote(); setPage(page); }
+async function enterLibrary() { await refreshAccount(); show("library"); if (signedIn) void refreshRemote(); setPage(page); }
 
 // ---------- configurações ----------
 const dlg = $<HTMLDialogElement>("settings");
@@ -618,6 +715,7 @@ function prepareLaunchScreen(appId: string, title: string | undefined, imageUrl:
 
 async function play(appId: string, title: string | undefined, imageUrl?: string, altId?: string) {
   if (playing) return;
+  if (!signedIn) { setPage("acc"); toast("Entre na sua conta NVIDIA para jogar."); return; }
   playing = true;
   rememberRecent(appId, title, imageUrl);
   show("launch");
@@ -764,14 +862,10 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
 const bootAt = performance.now();
 (async () => {
   try {
-    const { signedIn } = await api.auth.status();
-    if (signedIn) await enterLibrary();
-    else {
-      show("login");
-      // O app pode ter recarregado enquanto você aprovava o código no navegador: continua de onde parou.
-      if (await api.auth.hasPending()) void doLogin(true);
-    }
-  } catch (e) { show("login"); toast(cleanError(e)); }
+    await enterLibrary();
+    // O app pode ter recarregado enquanto você aprovava o código no navegador: continua de onde parou.
+    if (!signedIn && await api.auth.hasPending()) { setPage("acc"); void doLogin(true); }
+  } catch (e) { show("library"); toast(cleanError(e)); }
   // Abertura: some com um fade depois de um instante mínimo, para não piscar.
   const boot = document.getElementById("boot");
   setTimeout(() => { boot?.classList.add("out"); setTimeout(() => boot?.remove(), 600); }, Math.max(0, 2200 - (performance.now() - bootAt)));

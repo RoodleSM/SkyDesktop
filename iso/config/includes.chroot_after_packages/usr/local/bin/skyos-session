@@ -5,6 +5,9 @@ export SKYPRO_KIOSK=1
 export XDG_SESSION_TYPE=wayland
 export ELECTRON_OZONE_PLATFORM_HINT=wayland
 
+# Wi-Fi/Bluetooth bloqueados por software (rfkill) somem da lista: libera.
+rfkill unblock bluetooth wifi 2>/dev/null
+
 APP=""
 for p in /opt/SKYPRO/skypro /opt/SKYPRO/SKYPRO /usr/bin/skypro; do
 	[ -x "$p" ] && APP="$p" && break
@@ -13,8 +16,9 @@ done
 
 while true; do
 	"$APP" --ozone-platform=wayland \
-		--enable-features=AcceleratedVideoDecodeLinuxGL,VaapiIgnoreDriverChecks \
-		--ignore-gpu-blocklist --enable-gpu-rasterization --no-first-run
+		--enable-features=AcceleratedVideoDecodeLinux,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiIgnoreDriverChecks \
+		--ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy \
+		--disable-renderer-backgrounding --disable-background-timer-throttling --no-first-run
 	code=$?
 	if [ "$code" -eq 0 ]; then
 		systemctl poweroff

@@ -182,7 +182,7 @@ dialog .card { border-radius: var(--r-lg); }
   .brand .wordmark, .nav span, .status { display: none; } .brand { justify-content: center; padding: 2px 0 6px; }
   .nav, .nav.on { justify-content: center; padding: 0; } .nav-ind::before { display: none; }
   .discover { grid-template-columns: 1fr; } .hero .pad { display: none; } .hero-txt { max-width: 100%; }
-  .chips { display: none; } .login { padding-left: 24px; } .login::before, .login::after { display: none; }
+  .chips { display: none; }
   .sd-tabs { width: 64px; } .stab span { display: none; } .stab { justify-content: center; padding: 0; }
 }
 @media (min-width: 1600px) {
@@ -332,3 +332,49 @@ dialog.wifi::backdrop { background: #000b; backdrop-filter: blur(6px); }
 .wf-foot { display: flex; align-items: center; gap: 10px; } .wf-sp { flex: 1; }
 .wf-btn { height: 42px; padding: 0 18px; border-radius: 12px; font-size: 14px; font-weight: 600; background: #ffffff10; border: 1px solid #ffffff22; color: #fff; } .wf-btn:hover { background: #ffffff1c; }
 dialog.wifi.busy .wf-card { cursor: progress; } .wf-card button:disabled, .wf-card input:disabled { opacity: .55; cursor: progress; }
+
+/* ---------------------------------------------------------------- Conta e perfil */
+.avatar { position: relative; display: grid; place-items: center; overflow: hidden; flex: none; padding: 0; border-radius: 50%; color: #fff; font-weight: 800; border: 2px solid #ffffff26;
+  background: linear-gradient(135deg, var(--av1, #e02033), var(--av2, #6b0f1a)); }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .avatar b { position: relative; font-weight: 800; letter-spacing: .02em; }
+.avatar.sm { width: 36px; height: 36px; font-size: 14px; margin-left: 4px; } .avatar.sm:hover { border-color: #fff; }
+.nav-av { width: 26px; height: 26px; font-size: 11px; border-width: 1.5px; }
+.avatar.lg { width: 112px; height: 112px; font-size: 44px; border-width: 3px; cursor: pointer; }
+.av-edit { position: absolute; inset: auto 0 0 0; height: 34%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: #000a; opacity: 0; transition: opacity .15s; }
+.avatar.lg:hover .av-edit, .avatar.lg:focus-visible .av-edit { opacity: 1; }
+#nav-acc { margin-top: auto; } #btn-bt, #btn-wifi, #btn-settings, #btn-wifi + #btn-settings, #btn-bt + #btn-wifi { margin-top: 0; }
+.account { overflow-y: auto; padding: 0 0 40px; }
+.account > :not(.topbar) { margin-left: var(--gut); margin-right: var(--gut); }
+.acc-wrap { display: grid; justify-items: center; padding-top: 32px; }
+.acc-card { width: min(640px, 100%); padding: 28px; border-radius: 22px; border: 1px solid #ffffff1a; background: linear-gradient(#1a171d, #100e12); box-shadow: 0 16px 44px #000a; }
+.acc-id { display: flex; align-items: center; gap: 24px; }
+.acc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.acc-nick { width: 100%; height: 46px; padding: 0 14px; border-radius: 12px; font-size: 22px; font-weight: 700; background: transparent; border: 1px solid transparent; color: #fff; outline: 0; }
+.acc-nick:hover { border-color: #ffffff22; } .acc-nick:focus { border-color: #ff3b4e; background: #141217; box-shadow: 0 0 0 3px #e0203326; }
+.acc-who p { margin: 0 0 0 14px; font-size: 14px; }
+.badge-on { align-self: flex-start; margin-left: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #bff5d3; background: #0f3320; }
+.badge-on i { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+.acc-sub { margin: 24px 0 10px; font: 600 11px var(--mono); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
+.acc-colors { display: flex; gap: 10px; }
+.acc-colors button { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: 0 0 0 1px #ffffff22; }
+.acc-colors button:hover { transform: scale(1.1); } .acc-colors button.on { border-color: #fff; box-shadow: 0 0 0 2px #ff3b4e; }
+.acc-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; padding-top: 22px; border-top: 1px solid #ffffff12; }
+.btn-danger { height: 40px; padding: 0 18px; border-radius: 11px; font-weight: 600; font-size: 14px; background: #3a0d14; border: 1px solid #ff3b4e66; color: #ffb3bb; margin-left: auto; } .btn-danger:hover { background: #5a1420; }
+.acc-login { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.acc-login .logo-img { width: 76px; height: 76px; border-radius: 20px; box-shadow: 0 0 36px #e0203377; }
+.acc-login h3 { margin: 6px 0 0; font-size: 24px; font-weight: 800; } .acc-login .muted { margin: 0; font-size: 14px; }
+.acc-login button.big { margin-top: 8px; }
+.acc-login .card.wait { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px; border-radius: 18px; background: #0c0b0e; border: 1px solid #ffffff1a; }
+.acc-login .card.wait p { margin: 0; } .acc-login .card.wait img#qr { border-radius: 12px; background: #fff; padding: 8px; }
+.acc-login .code { font: 800 30px var(--mono); letter-spacing: .22em; } .uri { font: 600 13px var(--mono); color: #cdc5ca; word-break: break-all; }
+.acc-login .row { display: flex; gap: 10px; } .acc-login .foot { margin-top: 6px; font-size: 12px; }
+.nav .nav-av, .sb-open .nav .nav-av { display: grid; }
+
+/* ------------------------------------------------------------- Bluetooth (SkyOS) */
+.bt-help { margin: 0; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5; color: #cdc5ca; background: #ffffff0a; border: 1px solid #ffffff12; }
+.bt-row { display: flex; align-items: stretch; gap: 8px; }
+.bt-row .wf-net { flex: 1; min-width: 0; height: 58px; }
+.bt-ic { color: #ff6a78; } .bt-ic svg { width: 24px; height: 24px; }
+.wf-name { display: flex; flex-direction: column; gap: 1px; justify-content: center; } .bt-kind { font-size: 11px; font-weight: 500; color: var(--muted); }
+.bt-sec { flex: none; width: 112px; border-radius: 12px; font-size: 13px; font-weight: 600; background: #ffffff0e; border: 1px solid #ffffff1f; color: #e7e1e5; } .bt-sec:hover { background: #ffffff1a; }
+#btn-bt svg { width: 20px; height: 20px; }

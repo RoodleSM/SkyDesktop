@@ -1,3 +1,4 @@
+import { profileFromIdToken, type AuthProfile } from "./profile.js";
 import { GfnEngine } from "../engine/engine.js";
 import { SignalingClient } from "../engine/signaling.js";
 import type { Incoming, SignalingEvents, SocketLike } from "../engine/signaling.js";
@@ -80,6 +81,12 @@ export class AppController {
   get working() { return this.busy || !!this.active; }
 
   async authStatus() { return { signedIn: await this.d.engine.restore() }; }
+
+  /** Nome/e-mail/foto da conta, lidos do id_token salvo; null se não houver login. */
+  async authProfile(): Promise<AuthProfile | null> {
+    const t = await this.d.engine.store.load();
+    return t ? profileFromIdToken(t.idToken) ?? {} : null;
+  }
 
   async hasPendingLogin(): Promise<boolean> {
     const c = await this.d.pending?.load().catch(() => undefined);

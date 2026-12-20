@@ -61,6 +61,7 @@ export function createMobileApi(native: GfnNativePlugin, kv: KV = safeKV(), host
   return {
     auth: {
       status: () => c.authStatus(),
+      profile: () => c.authProfile(),
       login: (resume) => c.login(!!resume),
       hasPending: () => c.hasPendingLogin(),
       cancel: async () => c.cancelLogin(),

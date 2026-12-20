@@ -1,3 +1,4 @@
+import type { AuthProfile } from "./profile.js";
 import type { StreamSettings } from "../engine/types.js";
 import type { AccountConnection, SyncPhase } from "../engine/library.js";
 export type { AccountConnection, SyncPhase };
@@ -24,6 +25,8 @@ export type SignalingIncoming =
 export interface GfnApi {
   auth: {
     status(): Promise<{ signedIn: boolean }>;
+    /** Nome, e-mail e foto da conta NVIDIA (o que o login informar); null se não houver login. */
+    profile(): Promise<AuthProfile | null>;
     login(resume?: boolean): Promise<void>;
     hasPending(): Promise<boolean>;
     cancel(): Promise<void>;

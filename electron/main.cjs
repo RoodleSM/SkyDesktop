@@ -6,7 +6,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const https = require("node:https");
 const http = require("node:http");
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const WebSocket = require("ws");
 
 const ALLOWED_SUFFIXES = ["nvidia.com", "nvidiagrid.net", "geforcenow.com", "geforce.com"];
@@ -160,6 +160,92 @@ handle("gfn:wifiConnect", async (o) => {
   return { ok: r.ok, err: r.err || r.out };
 });
 handle("gfn:wifiRadio", async (o) => { const r = await nmcli(["radio", "wifi", o.on ? "on" : "off"], 8000); return { ok: r.ok, err: r.err }; });
+
+// ---------------------------------------------------------------- Bluetooth (BlueZ / bluetoothctl, só no Linux)
+const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i;
+const stripAnsi = (s) => String(s || "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");
+const btctl = (args, timeout = 15000) => new Promise((resolve) => {
+  execFile("bluetoothctl", args, { timeout, env: { ...process.env, LC_ALL: "C", NO_COLOR: "1" } }, (err, stdout, stderr) => resolve({
+    ok: !err, missing: !!(err && err.code === "ENOENT"), out: stripAnsi(stdout), err: stripAnsi(stderr || (err && err.message)).trim(),
+  }));
+});
+const validMac = (v) => { const m = String(v ?? "").toUpperCase(); return MAC.test(m) ? m : null; };
+handle("gfn:btStatus", async () => {
+  if (process.platform !== "linux") return { available: false };
+  const r = await btctl(["show"], 8000);
+  if (r.missing) return { available: false };
+  return { available: true, show: r.out || r.err };
+});
+handle("gfn:btPower", async (o) => {
+  await new Promise((res) => execFile("rfkill", ["unblock", "bluetooth"], () => res())); // sem rfkill/permissão: segue
+  const r = await btctl(["power", o.on ? "on" : "off"], 10000);
+  return { ok: /succeeded/i.test(r.out), err: r.out || r.err };
+});
+handle("gfn:btScan", async (o) => {
+  if (o.discover !== false) await btctl(["--timeout", "8", "scan", "on"], 16000); // procura por 8 s
+  const list = await btctl(["devices"], 8000);
+  const macs = [...list.out.matchAll(/^\s*Device\s+(([0-9A-F]{2}:){5}[0-9A-F]{2})/gim)].map((m) => m[1].toUpperCase()).slice(0, 30);
+  const infos = {};
+  await Promise.all(macs.map(async (mac) => { infos[mac] = (await btctl(["info", mac], 6000)).out; }));
+  return { ok: list.ok, devices: list.out, infos };
+});
+handle("gfn:btConnect", async (o) => {
+  const mac = validMac(o.mac); if (!mac) return { ok: false, err: "invalid mac" };
+  const r = await btctl(["connect", mac], 30000);
+  return { ok: /Connection successful/i.test(r.out), err: r.out || r.err };
+});
+handle("gfn:btDisconnect", async (o) => {
+  const mac = validMac(o.mac); if (!mac) return { ok: false, err: "invalid mac" };
+  const r = await btctl(["disconnect", mac], 12000);
+  return { ok: /Successful disconnected/i.test(r.out), err: r.out || r.err };
+});
+handle("gfn:btRemove", async (o) => {
+  const mac = validMac(o.mac); if (!mac) return { ok: false, err: "invalid mac" };
+  const r = await btctl(["remove", mac], 10000);
+  return { ok: /removed/i.test(r.out), err: r.out || r.err };
+});
+// Parear: sessão interativa do bluetoothctl com agente próprio. Responde "yes" às confirmações,
+// mostra no app o código que teclados pedem para digitar e, pareado, confia e conecta.
+let btPairing = false;
+handle("gfn:btPair", (o) => new Promise((resolve) => {
+  const mac = validMac(o.mac);
+  if (!mac) return resolve({ ok: false, err: "invalid mac" });
+  if (btPairing) return resolve({ ok: false, err: "busy" });
+  btPairing = true;
+  const p = spawn("bluetoothctl", [], { env: { ...process.env, LC_ALL: "C", NO_COLOR: "1" }, stdio: ["pipe", "pipe", "pipe"] });
+  let buf = "", done = false;
+  const say = (cmd) => { try { p.stdin.write(cmd + "\n"); } catch { /* processo já encerrou */ } };
+  const finish = (ok, err = "") => {
+    if (done) return; done = true; clearTimeout(timer); btPairing = false;
+    say("scan off"); say("quit"); setTimeout(() => { try { p.kill(); } catch { /* ignora */ } }, 800);
+    resolve({ ok, err });
+  };
+  const timer = setTimeout(() => finish(false, "timeout"), 60000);
+  p.stdin.on("error", () => undefined);
+  p.on("error", (e) => finish(false, e && e.code === "ENOENT" ? "missing" : String(e)));
+  p.on("close", () => finish(false, "bluetoothctl closed"));
+  const eat = (m) => { buf = buf.slice(m.index + m[0].length); };
+  const feed = (chunk) => {
+    buf += stripAnsi(chunk); if (buf.length > 8000) buf = buf.slice(-4000);
+    for (;;) {
+      let m;
+      if ((m = /Confirm passkey (\d+) \(yes\/no\):/.exec(buf))) { say("yes"); eat(m); continue; }
+      if ((m = /Passkey: (\d{4,8})/.exec(buf))) { send("gfn:event", { event: "btPairing", data: { mac, passkey: m[1] } }); eat(m); continue; }
+      if ((m = /(Authorize service|Accept pairing|Request confirmation)[^\n]*\(yes\/no\):/.exec(buf))) { say("yes"); eat(m); continue; }
+      if ((m = /(Enter PIN code|Request PIN code)[^\n]*:/.exec(buf))) { say("0000"); eat(m); continue; }
+      if ((m = /Pairing successful/.exec(buf))) { say(`trust ${mac}`); say(`connect ${mac}`); eat(m); continue; }
+      if ((m = /Failed to pair: ([^\n]*)/.exec(buf))) {
+        if (/AlreadyExists/.test(m[1])) { say(`trust ${mac}`); say(`connect ${mac}`); eat(m); continue; }
+        finish(false, m[1]); return;
+      }
+      if (/Connection successful/.test(buf)) { finish(true); return; }
+      if ((m = /Failed to connect: ([^\n]*)/.exec(buf))) { finish(false, m[1]); return; }
+      break;
+    }
+  };
+  p.stdout.on("data", feed); p.stderr.on("data", feed);
+  for (const c of ["agent KeyboardDisplay", "default-agent", "power on", "scan on", `pair ${mac}`]) say(c);
+}));
 
 // ---------------------------------------------------------------- Janela
 let blockerId = null;
