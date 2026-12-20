@@ -61,3 +61,6 @@ grub-efi-amd64
 grub-pc-bin
 os-prober
 cryptsetup
+# --- Qt do Calamares ---
+qt6-wayland
+libxcb-cursor0
