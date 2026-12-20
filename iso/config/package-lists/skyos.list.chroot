@@ -42,3 +42,22 @@ libspa-0.2-bluetooth
 fonts-noto-core
 fonts-noto-color-emoji
 fonts-dejavu-core
+# --- navegador e instalador ---
+firefox-esr
+firefox-esr-l10n-pt-br
+calamares
+calamares-settings-debian
+# --- persistência (save no pendrive) e instalação ---
+live-boot
+live-config
+live-config-systemd
+parted
+e2fsprogs
+dosfstools
+rsync
+squashfs-tools
+efibootmgr
+grub-efi-amd64
+grub-pc-bin
+os-prober
+cryptsetup

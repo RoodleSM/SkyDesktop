@@ -161,6 +161,33 @@ handle("gfn:wifiConnect", async (o) => {
 });
 handle("gfn:wifiRadio", async (o) => { const r = await nmcli(["radio", "wifi", o.on ? "on" : "off"], 8000); return { ok: r.ok, err: r.err }; });
 
+// ---------------------------------------------------------------- Programas do sistema (SkyOS: Firefox e instalador)
+// Lista fechada: o renderer só escolhe um nome; o comando e os argumentos ficam aqui, sem shell.
+const SYS_APPS = {
+  browser: { bin: "skyos-browser", args: [] },
+  installer: { bin: "skyos-installer", args: [] },
+};
+const sysChildren = new Map();
+handle("gfn:appsAvailable", async () => {
+  if (process.platform !== "linux" || !KIOSK) return { browser: false, installer: false };
+  const has = (bin) => new Promise((res) => execFile("sh", ["-c", `command -v ${bin}`], (err) => res(!err)));
+  const [browser, installer] = await Promise.all([has(SYS_APPS.browser.bin), has(SYS_APPS.installer.bin)]);
+  return { browser, installer };
+});
+handle("gfn:launchApp", (o) => {
+  const def = Object.prototype.hasOwnProperty.call(SYS_APPS, o.name) ? SYS_APPS[o.name] : null;
+  if (!def || process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
+  const old = sysChildren.get(o.name);
+  if (old && old.exitCode === null) return { ok: true, already: true }; // já aberto: não abre outro
+  try {
+    const child = spawn(def.bin, def.args, { stdio: "ignore", detached: false, env: { ...process.env } });
+    sysChildren.set(o.name, child);
+    child.on("error", () => sysChildren.delete(o.name));
+    child.on("exit", () => { sysChildren.delete(o.name); send("gfn:event", { event: "appClosed", data: { name: o.name } }); });
+    return { ok: true };
+  } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
+});
+
 // ---------------------------------------------------------------- Bluetooth (BlueZ / bluetoothctl, só no Linux)
 const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i;
 const stripAnsi = (s) => String(s || "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");

@@ -29,7 +29,7 @@ PROFILE
 chown sky:sky /home/sky/.bash_profile
 
 # O zip/Windows pode perder a permissão de execução.
-chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-wifi
+chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-wifi /usr/local/bin/skyos-browser /usr/local/bin/skyos-installer /usr/local/bin/skyos-post-install /usr/local/bin/skyos-criar-save
 
 # O Chromium do Electron precisa do sandbox; garante o bit SUID caso o kernel bloqueie user namespaces.
 [ -f /opt/SKYPRO/chrome-sandbox ] && chmod 4755 /opt/SKYPRO/chrome-sandbox || true
@@ -50,3 +50,9 @@ IdleAction=ignore
 CONF
 
 : > /etc/motd
+
+# Firefox: página inicial simples e sem pop-ups de primeira execução.
+mkdir -p /etc/firefox/policies
+cat > /etc/firefox/policies/policies.json <<'POL'
+{ "policies": { "DisableTelemetry": true, "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "", "NoDefaultBookmarks": true } }
+POL

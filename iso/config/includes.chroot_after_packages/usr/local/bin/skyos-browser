@@ -1,0 +1,6 @@
+#!/bin/sh
+# Abre o Firefox por cima do SKYPRO (dentro do mesmo Cage). Fechou o Firefox, volta para o SKYPRO.
+# Perfil dentro da home do sky (fica salvo junto com o login quando há persistência/instalação).
+export MOZ_ENABLE_WAYLAND=1
+export MOZ_USE_XINPUT2=1
+exec firefox-esr --kiosk "${1:-https://www.google.com}"

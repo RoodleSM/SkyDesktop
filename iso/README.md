@@ -1,7 +1,7 @@
 # SkyOS (ISO para PC Intel)
 
 Sistema Linux mínimo (Debian 13) que liga direto no **SKYPRO** em tela cheia, no estilo do modo jogo do SteamOS.
-Roda ao vivo a partir do pendrive (nada é instalado no disco).
+Roda ao vivo a partir do pendrive, e também pode ser **instalado no disco** pelo botão **Instalar** (Calamares).
 
 ## Gerar a ISO
 
@@ -22,6 +22,18 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 | Ctrl+Alt+F1 | Volta para o SKYPRO |
 | Sair pelo menu do app | Desliga o PC |
 
+## Navegador e instalador
+
+Na barra lateral, depois da **Loja**, ficam dois botões: **Navegador** (Firefox em tela cheia) e **Instalar** (Calamares). Ao fechar o programa, você volta para o SKYPRO. Os botões só aparecem na ISO.
+
+## Salvar o login (save no pendrive)
+
+Com a ISO já gravada, abra o terminal (Ctrl+Alt+F2) e rode `sudo skyos-criar-save`. Ele cria uma partição extra no espaço livre do pendrive com a home, as redes Wi-Fi e o Bluetooth. No próximo boot o login já fica salvo. Se o pendrive foi gravado no modo DD e não tem espaço livre, use um pendrive maior que a ISO.
+
+## Instalar no disco
+
+Clique em **Instalar** e siga o Calamares. O sistema instalado já abre o SKYPRO sozinho e o login fica salvo no disco. O Calamares apaga o disco que você escolher: confira antes.
+
 ## Latência
 
 A imagem já vem ajustada para o stream: economia de energia do Wi-Fi desligada, CPU em modo desempenho e decodificação de vídeo por hardware (VA-API) pedida ao Chromium. O app já zera o buffer de jitter do WebRTC. Para o melhor resultado, use **cabo de rede** ou Wi-Fi de 5 GHz. A tecla F3 mostra as estatísticas do stream para comparar.
@@ -29,7 +41,7 @@ A imagem já vem ajustada para o stream: economia de energia do Wi-Fi desligada,
 ## Limites (versão inicial)
 
 - **Só Intel** (placas de vídeo integradas e Arc). Outros fabricantes não têm os drivers de vídeo incluídos.
-- **Ao vivo:** o login e o Wi-Fi não ficam salvos entre reinícios. Instalação no disco e dados persistentes ficam para uma próxima versão.
+- **Ao vivo sem save:** o login e o Wi-Fi somem ao reiniciar. Crie o save (abaixo) ou instale no disco.
 - A senha do Wi-Fi (e o nome do perfil) são digitados num **teclado físico** (ainda não há teclado na tela). Mouse e teclado USB ou Bluetooth funcionam.
 - **Ainda não foi testada em hardware real.** A receita foi escrita conforme os manuais do Debian 13, mas o primeiro boot pode revelar ajustes (drivers, resolução, áudio). Mande o que aparecer.
 

@@ -378,3 +378,7 @@ dialog.wifi.busy .wf-card { cursor: progress; } .wf-card button:disabled, .wf-ca
 .wf-name { display: flex; flex-direction: column; gap: 1px; justify-content: center; } .bt-kind { font-size: 11px; font-weight: 500; color: var(--muted); }
 .bt-sec { flex: none; width: 112px; border-radius: 12px; font-size: 13px; font-weight: 600; background: #ffffff0e; border: 1px solid #ffffff1f; color: #e7e1e5; } .bt-sec:hover { background: #ffffff1a; }
 #btn-bt svg { width: 20px; height: 20px; }
+
+/* ------------------------------------------------------------- SkyOS: apps (Navegador / Instalar) */
+#btn-browser, #btn-installer { margin-top: 0; }
+#btn-browser.busy, #btn-installer.busy { opacity: .55; pointer-events: none; }
