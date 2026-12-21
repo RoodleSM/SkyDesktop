@@ -11,7 +11,7 @@ import { applyMotion, attachJelly, attachJellyScroll, closeDialog, isShown, plac
 import { DEFAULT_SETTINGS } from "../engine/types.js";
 import { IpcSignaling } from "./ipcSignaling.js";
 import { cleanError, progressText } from "./progress.js";
-import { createQuickMenu, QM_ICONS, type QmContent, type QmItem } from "./quickmenu.js";
+import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
 
 const api: MobileApi = window.gfn;
@@ -547,7 +547,7 @@ function loadBg(): Bg | undefined {
   return undefined;
 }
 const saveBg = (b: Bg) => { try { safeKV().setItem(BG_KEY, JSON.stringify(b)); } catch { /* sem armazenamento */ } };
-const clearBg = () => { try { safeKV().removeItem(BG_KEY); } catch { /* ignora */ } };
+const clearBg = () => { try { safeKV().removeItem(BG_KEY); safeKV().removeItem("skypro.sess"); } catch { /* ignora */ } };
 
 let remoteApp: string | undefined;
 let remoteInfo: { appId: string; title?: string; imageUrl?: string } | null = null;
@@ -894,6 +894,7 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
     $("btn-menu").onclick = () => qm.toggle();
     const minimize = () => { minimizedByUser = true; dropped = true; finish(); };
     $("btn-menu-bg").onclick = () => { toggleMenu(false); minimize(); };
+    markSession(curGame?.appId ?? "app");
     streamCtl = {
       minimize, end: () => finish(),
       keyboard: () => { controls?.setKeyboard(!controls.keyboardOpen); $("btn-kb").classList.toggle("active", !!controls?.keyboardOpen); },
@@ -943,56 +944,121 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
 
 // ---------- menu rápido (estilo PS5): dentro e fora do jogo ----------
 const click = (id: string) => () => document.getElementById(id)?.click();
+// Temporizador da sessão: 1 h a partir do início do stream (guardado, para continuar ao retomar).
+const SESS_KEY = "skypro.sess", SESS_N = "skypro.sessN", SESS_H = "skypro.sessH", HOUR_MS = 3_600_000;
+type SessInfo = { appId: string; at: number; done?: boolean };
+const sessInfo = (): SessInfo | null => { try { const v = JSON.parse(kvGet(SESS_KEY) ?? "null"); return v && typeof v.at === "number" ? v : null; } catch { return null; } };
+const bumpCount = (k: string) => { try { safeKV().setItem(k, String((Number(kvGet(k)) || 0) + 1)); } catch { /* ignora */ } };
+function markSession(appId: string) {
+  const cur = sessInfo();
+  if (cur && cur.appId === appId) return;
+  try { safeKV().setItem(SESS_KEY, JSON.stringify({ appId, at: Date.now() })); } catch { /* ignora */ }
+  bumpCount(SESS_N);
+}
+function clearSession() { try { safeKV().removeItem(SESS_KEY); } catch { /* ignora */ } }
+function sessionLeft(): { active: boolean; ms: number } {
+  const i = sessInfo();
+  if (!i) return { active: false, ms: HOUR_MS };
+  const ms = Math.max(0, HOUR_MS - (Date.now() - i.at));
+  if (ms === 0 && !i.done) { try { safeKV().setItem(SESS_KEY, JSON.stringify({ ...i, done: true })); } catch { /* ignora */ } bumpCount(SESS_H); }
+  return { active: true, ms };
+}
+const fmtLeft = (ms: number) => { const t = Math.ceil(ms / 1000); const f = (n: number) => String(n).padStart(2, "0"); return `${f(Math.floor(t / 3600))}:${f(Math.floor((t % 3600) / 60))}:${f(t % 60)}`; };
+
 function buildQm(): QmContent {
-  const items: QmItem[] = [];
-  const cards: QmContent["cards"] = [];
+  const e = qmEl;
   const has = (id: string) => !!document.getElementById(id);
-  const sys = (): QmItem[] => [
-    ...(has("btn-wifi") ? [{ label: "Wi-Fi", icon: QM_ICONS.wifi, run: click("btn-wifi") }] : []),
-    ...(has("btn-bt") ? [{ label: "Bluetooth", icon: QM_ICONS.bt, run: click("btn-bt") }] : []),
-  ];
-  const settings: QmItem = { label: "Configurações", icon: QM_ICONS.gear, run: click("btn-settings") };
   const ctl = streamCtl;
-  if (ctl && curGame) {
-    cards.push({ kicker: "JOGANDO AGORA", title: curGame.title, imageUrl: curGame.imageUrl, actions: [
-      { label: "Voltar ao jogo", primary: true, run: () => $("video").focus() },
-      { label: "Minimizar (segundo plano)", run: ctl.minimize },
-    ] });
-    items.push(
-      { label: "Voltar ao jogo", icon: QM_ICONS.play, run: () => $("video").focus() },
-      { label: "Minimizar jogo", icon: QM_ICONS.minimize, run: ctl.minimize },
-      { label: "Teclado", icon: QM_ICONS.keyboard, run: ctl.keyboard, active: ctl.keyboardOn() },
-      { label: "Estatísticas", icon: QM_ICONS.stats, run: ctl.stats },
-      { label: "Ajustes do jogo", icon: QM_ICONS.pad, run: ctl.options },
-      ...sys(), settings,
-      { label: "Encerrar jogo", icon: QM_ICONS.stop, run: ctl.end, danger: true, confirm: "Toque de novo" },
-    );
-  } else if (playing) {
-    items.push({ label: "Cancelar conexão", icon: QM_ICONS.stop, run: () => void api.session.cancel(), danger: true }, ...sys());
-  } else {
-    if (signedIn) {
-      if (remoteInfo) cards.push({ kicker: "EM SEGUNDO PLANO", title: remoteInfo.title ?? `App ${remoteInfo.appId}`, imageUrl: remoteInfo.imageUrl, actions: [
-        { label: "Retomar", primary: true, run: resumeRemote },
-        { label: "Encerrar", danger: true, run: () => void endRemote() },
-      ] });
-      else {
-        const last = loadRecents()[0];
-        if (last) cards.push({ kicker: "CONTINUAR JOGANDO", title: last.title, imageUrl: last.imageUrl, actions: [{ label: "Jogar", primary: true, run: () => void play(last.id, last.title, last.imageUrl) }] });
-      }
-    }
-    const pg = (p: Page) => () => setPage(p);
-    items.push(
-      { label: "Início", icon: QM_ICONS.home, run: pg("home"), active: page === "home" },
-      { label: "Biblioteca", icon: QM_ICONS.lib, run: pg("lib"), active: page === "lib" },
-      { label: "Loja", icon: QM_ICONS.store, run: pg("store"), active: page === "store" },
-      { label: "Conta", icon: QM_ICONS.user, run: pg("acc"), active: page === "acc" },
-      ...sys(),
-      ...(has("btn-browser") ? [{ label: "Navegador", icon: QM_ICONS.browser, run: click("btn-browser") }] : []),
-      settings,
-      { label: "Sair", icon: QM_ICONS.power, run: () => api.exitApp(), danger: true, confirm: "Toque de novo" },
-    );
-  }
-  return { cards, items };
+  const inGame = !!(ctl && curGame);
+  const pg = (p: Page) => () => setPage(p);
+  const pads = [...(navigator.getGamepads?.() ?? [])].filter((p): p is Gamepad => !!p);
+  const last = loadRecents()[0];
+  const resume = signedIn && !inGame && !playing && remoteInfo;
+  const g = inGame ? curGame! : resume ? remoteInfo! : playing ? curGame : signedIn ? last : undefined;
+  const gImg = g && "imageUrl" in g ? g.imageUrl : undefined;
+  const gTitle = g ? (("title" in g && g.title) || `App ${(g as { appId?: string }).appId ?? ""}`) : "";
+  const gRun = inGame ? () => $("video").focus() : resume ? resumeRemote : playing ? () => void api.session.cancel() : last ? () => void play(last.id, last.title, last.imageUrl) : pg("store");
+  const gKick = inGame || playing ? "Jogando agora" : resume ? "Em segundo plano" : g ? "Continuar jogo" : "Nenhum jogo recente";
+  const gBtn = inGame ? "Voltar" : resume ? "Retomar" : playing ? "Cancelar" : g ? "Jogar" : "Abrir Loja";
+
+  const head = (card: HTMLElement, icon: string, title: string, dot = false) => {
+    const ic = e("span", "qm-pic"); ic.innerHTML = icon; if (dot) ic.append(e("i", "qm-dot alert"));
+    card.append(ic, e("span", "qm-ptitle", title));
+  };
+  const notes: string[] = [];
+  if (!signedIn) notes.push("Entre na conta NVIDIA para jogar.");
+  if (resume) notes.push(`${gTitle} está aberto na nuvem.`);
+  if (inGame && sessionLeft().ms < 300_000) notes.push("Restam menos de 5 minutos de sessão.");
+
+  const panels: QmPanel[] = [
+    { cls: "qm-game", run: gRun, fill(c) {
+      if (gImg) { const im = e("img"); im.alt = ""; im.referrerPolicy = "no-referrer"; im.src = gImg; im.addEventListener("error", () => im.remove()); c.append(im); }
+      const pad = e("span", "qm-gpad"); pad.innerHTML = QM_ICONS.pad;
+      const txt = e("span", "qm-gtxt");
+      txt.append(e("small", "", gKick), e("b", "", g ? gTitle : "Escolha um jogo"), e("small", "qm-when", g ? "Agora mesmo" : "Biblioteca e Loja"), e("span", "qm-play", gBtn));
+      c.append(e("span", "qm-shade"), pad, txt);
+    } },
+    { cls: "qm-ach", fill(c) {
+      head(c, QM_ICONS.trophy, "Conquistas");
+      c.append(e("span", "qm-big qm-timer", fmtLeft(HOUR_MS)), e("span", "qm-track"), e("span", "qm-psub qm-tlabel", "Tempo restante"));
+      const row = e("span", "qm-meds");
+      const gold = Number(kvGet(SESS_H)) || 0;
+      const meds: [string, number][] = [["plat", Math.floor(gold / 10)], ["gold", gold], ["silver", Number(kvGet(SESS_N)) || 0], ["bronze", loadRecents().length]];
+      for (const [k, n] of meds) { const m = e("span", `qm-med ${k}`); m.innerHTML = QM_ICONS.trophy; m.append(e("b", "", String(n))); row.append(m); }
+      c.append(row);
+    }, tick(c) {
+      const t = sessionLeft();
+      c.querySelector(".qm-timer")!.textContent = fmtLeft(t.ms);
+      (c.querySelector(".qm-track") as HTMLElement).style.setProperty("--p", `${(100 * (HOUR_MS - t.ms)) / HOUR_MS}%`);
+      c.querySelector(".qm-tlabel")!.textContent = !t.active ? "Aguardando sessão" : t.ms === 0 ? "Tempo esgotado" : "Tempo restante";
+    } },
+    { cls: "qm-notes", run: resume ? () => void endRemote() : undefined, fill(c) {
+      head(c, QM_ICONS.bell, "Notificações", notes.length > 0);
+      c.append(e("span", "qm-big", notes.length ? `${notes.length} ${notes.length === 1 ? "nova" : "novas"}` : "Nenhuma"));
+      const row = e("span", "qm-note");
+      const logo = e("span", "qm-nlogo"); logo.innerHTML = QM_ICONS.play;
+      const t = e("span", "qm-ntxt"); t.append(e("b", "", "SKYPRO"), e("span", "", notes[0] ?? "Tudo em dia."), e("small", "", resume ? "Toque para encerrar a sessão" : "Agora mesmo"));
+      row.append(logo, t); c.append(row);
+    } },
+    { cls: "qm-friends", run: pg("acc"), fill(c) {
+      head(c, QM_ICONS.friends, "Amigos online");
+      c.append(e("span", "qm-big", "0"), e("span", "qm-avs"), e("span", "qm-psub qm-center", "Ver amigos"));
+    } },
+    { cls: "qm-acc", run: has("btn-bt") ? click("btn-bt") : undefined, fill(c) {
+      head(c, QM_ICONS.headset, "Acessórios");
+      const art = e("span", "qm-art"); art.innerHTML = QM_ICONS.headset;
+      const on = pads.length > 0;
+      const st = e("span", "qm-status"); st.append(e("i", `qm-dot ${on ? "online" : "off"} inline`), document.createTextNode(on ? "Conectado" : "Nenhum conectado"));
+      c.append(art, e("span", "qm-aname", on ? (pads[0].id.replace(/\s*\(.*$/, "").slice(0, 26) || "Controle") : "Controle"), st);
+    } },
+  ];
+
+  const mk = (label: string, icon: string, run: () => void, o: Partial<QmItem> = {}): QmItem => ({ label, icon, run, ...o });
+  const sys = (id: string, label: string, icon: string, o: Partial<QmItem> = {}) => mk(label, icon, has(id) ? click(id) : () => toast(`${label} indisponível aqui.`), o);
+  const items: QmItem[] = inGame ? [
+    mk("Voltar ao jogo", QM_ICONS.home, () => $("video").focus(), { active: true }),
+    mk("Minimizar jogo", QM_ICONS.apps, ctl!.minimize),
+    mk("Notificações", QM_ICONS.bell, () => toast(notes[0] ?? "Nenhuma notificação."), { dot: notes.length ? "alert" : undefined }),
+    mk("Amigos", QM_ICONS.friends, () => toast("Amigos ainda não estão disponíveis neste app.")),
+    mk("Teclado", QM_ICONS.keyboard, ctl!.keyboard, { active: ctl!.keyboardOn() }),
+    mk($<HTMLVideoElement>("video").muted ? "Ativar som" : "Mudo", QM_ICONS.volume, () => { const v = $<HTMLVideoElement>("video"); v.muted = !v.muted; }, { active: $<HTMLVideoElement>("video").muted }),
+    mk("Estatísticas", QM_ICONS.stats, ctl!.stats),
+    mk("Ajustes do jogo", QM_ICONS.pad, ctl!.options, { dot: pads.length ? "online" : undefined }),
+    mk("Configurações", QM_ICONS.user, click("btn-settings"), { avatar: { src: signedIn ? avatarSrc() : undefined, c1: avatarColor()[0], c2: avatarColor()[1] }, dot: signedIn ? "online" : undefined }),
+    mk("Encerrar jogo", QM_ICONS.power, ctl!.end, { danger: true, confirm: "Toque de novo" }),
+  ] : [
+    mk("Início", QM_ICONS.home, pg("home"), { active: page === "home" }),
+    mk("Biblioteca", QM_ICONS.apps, pg("lib"), { active: page === "lib" }),
+    mk("Notificações", QM_ICONS.bell, () => toast(notes[0] ?? "Nenhuma notificação."), { dot: notes.length ? "alert" : undefined }),
+    mk("Amigos", QM_ICONS.friends, pg("acc")),
+    has("btn-browser") ? mk("Navegador", QM_ICONS.music, click("btn-browser")) : mk("Loja", QM_ICONS.store, pg("store"), { active: page === "store" }),
+    sys("btn-wifi", "Wi-Fi", QM_ICONS.volume),
+    sys("btn-bt", "Bluetooth", QM_ICONS.mic),
+    mk("Configurações", QM_ICONS.pad, click("btn-settings"), { dot: pads.length ? "online" : undefined }),
+    mk("Conta", QM_ICONS.user, pg("acc"), { active: page === "acc", avatar: { src: signedIn ? avatarSrc() : undefined, c1: signedIn ? avatarColor()[0] : "#3a363d", c2: signedIn ? avatarColor()[1] : "#1d1b20" }, dot: signedIn ? "online" : undefined }),
+    playing ? mk("Cancelar conexão", QM_ICONS.power, () => void api.session.cancel(), { danger: true }) : mk("Sair", QM_ICONS.power, () => api.exitApp(), { danger: true, confirm: "Toque de novo" }),
+  ];
+  return { bg: gImg, panels, items };
 }
 const qm = createQuickMenu($("qm"), buildQm, {
   canOpen: () => !document.querySelector("dialog[open]"),

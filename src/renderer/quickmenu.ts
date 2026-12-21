@@ -1,28 +1,38 @@
 /**
- * Menu rápido no estilo do PS5: faixa de cartões (jogo atual / retomar) e barra de ícones redondos embaixo.
- * Funciona dentro e fora do jogo. Teclado (setas, Enter, Esc/F1), mouse, toque e controle (direcional, A, B).
+ * Menu rápido (F1 / botão Guide), no layout do PS5: fundo com a arte do jogo, relógio, cinco cartões
+ * (jogo, conquistas + temporizador, notificações, amigos, acessórios) e barra de 10 ícones embaixo.
+ * Funciona dentro e fora do jogo e em navegador comum (só usa DOM, teclado, mouse, toque e Gamepad API).
  * Só desenha; o que cada botão faz vem de quem chama (`build`).
  */
-export interface QmAction { label: string; run(): void; primary?: boolean; danger?: boolean }
-export interface QmCard { kicker: string; title: string; imageUrl?: string; actions: QmAction[] }
+export interface QmPanel {
+  cls: string;
+  /** Preenche o cartão (ícone, textos...). */
+  fill(card: HTMLElement): void;
+  /** Chamado a cada segundo com o menu aberto (ex.: temporizador). */
+  tick?(card: HTMLElement): void;
+  run?(): void;
+}
 export interface QmItem {
   label: string; icon: string; run(): void;
   danger?: boolean; active?: boolean;
+  dot?: "alert" | "online"; avatar?: { src?: string; c1: string; c2: string };
   /** Pede um segundo toque antes de executar (ex.: encerrar jogo). */
   confirm?: string;
   /** Fecha o menu antes de executar (padrão: sim). */
   keepOpen?: boolean;
 }
-export interface QmContent { cards: QmCard[]; items: QmItem[] }
+export interface QmContent { bg?: string; panels: QmPanel[]; items: QmItem[] }
 
 export interface QuickMenu { open(): void; close(): void; toggle(): void; readonly isOpen: boolean }
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
+export const qmEl = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
 };
+const el = qmEl;
+const clockText = () => new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks: { onOpen?(): void; onClose?(): void; canOpen?(): boolean } = {}): QuickMenu {
   let isOpen = false;
@@ -30,6 +40,7 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
   let pos = { r: 0, c: 0 };
   let raf = 0;
   let armed: { btn: HTMLButtonElement; timer: number } | undefined;
+  let ticks: Array<() => void> = [];
 
   const disarm = () => {
     if (!armed) return;
@@ -57,35 +68,36 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
   };
 
   function render() {
-    const { cards, items } = build();
-    rows = [];
+    const { bg, panels, items } = build();
+    rows = []; ticks = [];
     root.replaceChildren();
-    const clock = el("div", "qm-clock", new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+    const bgBox = el("div", "qm-bg");
+    if (bg) { const img = el("img"); img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = bg; img.addEventListener("error", () => img.remove()); bgBox.append(img); }
+    root.append(bgBox, el("div", "qm-veil"), el("div", "qm-clock", clockText()));
     const cardsBox = el("div", "qm-cards");
     const cardRow: HTMLButtonElement[] = [];
-    for (const c of cards) {
-      const card = el("div", "qm-card");
-      if (c.imageUrl) { const img = el("img"); img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = c.imageUrl; img.addEventListener("error", () => img.remove()); card.append(img); }
-      const shade = el("div", "qm-shade");
-      const txt = el("div", "qm-ctx");
-      txt.append(el("small", "", c.kicker), el("b", "", c.title));
-      const acts = el("div", "qm-acts");
-      for (const a of c.actions) {
-        const b = el("button", `qm-act${a.primary ? " primary" : ""}${a.danger ? " danger" : ""}`, a.label);
-        b.type = "button";
-        b.addEventListener("click", () => { close(); a.run(); });
-        acts.append(b); cardRow.push(b);
-      }
-      card.append(shade, txt, acts);
-      cardsBox.append(card);
+    for (const p of panels) {
+      const card = el("button", `qm-card ${p.cls}`);
+      card.type = "button";
+      p.fill(card);
+      if (p.tick) { const t = p.tick; t(card); ticks.push(() => t(card)); }
+      card.addEventListener("click", () => { if (p.run) { close(); p.run(); } });
+      card.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(card) }; });
+      cardsBox.append(card); cardRow.push(card);
     }
     const bar = el("div", "qm-bar");
     const itemRow: HTMLButtonElement[] = [];
     for (const it of items) {
       const b = el("button", `qm-item${it.danger ? " danger" : ""}${it.active ? " active" : ""}`);
       b.type = "button"; b.setAttribute("aria-label", it.label); b.dataset.label = it.label;
-      const ic = el("span", "qm-ic"); ic.innerHTML = it.icon;
-      b.append(ic, el("span", "qm-lbl", it.label));
+      const ic = el("span", "qm-ic");
+      if (it.avatar) {
+        ic.classList.add("qm-av");
+        ic.style.background = `linear-gradient(135deg, ${it.avatar.c1}, ${it.avatar.c2})`;
+        if (it.avatar.src) { const im = el("img"); im.alt = ""; im.src = it.avatar.src; ic.append(im); } else ic.innerHTML = it.icon;
+      } else ic.innerHTML = it.icon;
+      if (it.dot) ic.append(el("i", `qm-dot ${it.dot}`));
+      b.append(ic, el("span", "qm-lbl", it.label), el("span", "qm-under"));
       b.addEventListener("click", () => {
         if (it.confirm && armed?.btn !== b) {
           disarm();
@@ -101,14 +113,8 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
       b.addEventListener("focus", () => { const r = rows.findIndex((row) => row.includes(b)); if (r >= 0) pos = { r, c: rows[r].indexOf(b) }; });
       bar.append(b); itemRow.push(b);
     }
-    for (const b of cardRow) b.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(b) }; });
-    if (cardRow.length) rows.push(cardRow);
-    rows.push(itemRow);
-    root.append(clock);
-    if (cards.length) root.append(cardsBox);
-    root.append(bar);
-    root.append(el("div", "qm-hint", "← → navegar  ·  Enter escolher  ·  Esc ou F1 fechar"));
-    // Foco inicial: primeira ação do primeiro cartão, se existir; senão o primeiro ícone.
+    rows.push(cardRow, itemRow);
+    root.append(cardsBox, bar, el("div", "qm-hint", "← → ↑ ↓ navegar  ·  Enter escolher  ·  Esc ou F1 fechar  ·  menu v2"));
     focusAt(0, 0);
   }
 
@@ -182,12 +188,20 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
   function toggle() { isOpen ? close() : open(); }
 
   root.addEventListener("click", (e) => { if (e.target === root) close(); });
-  setInterval(() => { if (isOpen) { const c = root.querySelector(".qm-clock"); if (c) c.textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); } }, 15000);
+  setInterval(() => { if (!isOpen) return; const c = root.querySelector(".qm-clock"); if (c) c.textContent = clockText(); for (const t of ticks) t(); }, 1000);
 
   return { open, close, toggle, get isOpen() { return isOpen; } };
 }
 
 export const QM_ICONS = {
+  apps: '<svg viewBox="0 0 24 24"><rect x="3" y="9" width="14" height="11" rx="2.200" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 6h14v11M10 3h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3.500h16L18 13V9a6 6 0 0 0-6-6z" fill="currentColor"/><path d="M9.500 19.500a2.600 2.600 0 0 0 5 0z" fill="currentColor"/></svg>',
+  friends: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.200" fill="currentColor"/><circle cx="5.500" cy="10" r="2.400" fill="currentColor"/><circle cx="18.500" cy="10" r="2.400" fill="currentColor"/><path d="M6.500 20c.3-3.600 2.600-5.500 5.500-5.500s5.200 1.900 5.500 5.500zM1.500 18c.2-2.400 1.800-3.800 4-3.800.9 0 1.600.2 2.200.6-1.200 1-1.900 2.200-2.200 3.200zM22.500 18c-.2-2.400-1.800-3.800-4-3.800-.9 0-1.600.2-2.200.6 1.200 1 1.900 2.200 2.200 3.200z" fill="currentColor"/></svg>',
+  music: '<svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"/><circle cx="6.500" cy="18" r="3" fill="currentColor"/><circle cx="17.500" cy="16" r="3" fill="currentColor"/></svg>',
+  volume: '<svg viewBox="0 0 24 24"><path d="M3 9.500h4l5-4v13l-5-4H3z" fill="currentColor"/><path d="M15.500 8.500a5 5 0 0 1 0 7M18 6a8.500 8.500 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  trophy: '<svg viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0z" fill="currentColor"/><path d="M7 5H3.500c0 3 1.200 4.800 3.700 5M17 5h3.500c0 3-1.200 4.800-3.700 5M12 14v4M8 21h8M9 18h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  headset: '<svg viewBox="0 0 48 48"><path d="M8 28v-6a16 16 0 0 1 32 0v6" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"/><rect x="5" y="26" width="9" height="15" rx="4" fill="currentColor"/><rect x="34" y="26" width="9" height="15" rx="4" fill="currentColor"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M12 3.2 2.5 11.6c-.5.4-.2 1.2.4 1.2H5V20c0 .6.4 1 1 1h4v-5.5h4V21h4c.6 0 1-.4 1-1v-7.2h2.1c.6 0 .9-.8.4-1.2z" fill="currentColor"/></svg>',
   lib: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2.2" fill="currentColor"/><rect x="3" y="13" width="8" height="8" rx="2.2" fill="currentColor"/><rect x="13" y="13" width="8" height="8" rx="2.2" fill="currentColor"/></svg>',
   store: '<svg viewBox="0 0 24 24"><path d="M5.2 8h13.6c.6 0 1.1.5 1.1 1.1l-.8 10.5c-.1.8-.7 1.4-1.5 1.4H6.4c-.8 0-1.4-.6-1.5-1.4L4.1 9.1C4.1 8.5 4.6 8 5.2 8z" fill="currentColor"/><path d="M8.5 8V7a3.5 3.5 0 0 1 7 0v1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
