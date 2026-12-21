@@ -66,3 +66,12 @@ test("remoteSession/endRemoteSessions", async () => {
   await r.engine.endRemoteSessions();
   assert.equal(await r.engine.remoteSession(), undefined);
 });
+
+test("resume: usa o signaling atualizado depois do claim, não o de antes do PUT", async () => {
+  const r = rig([{ sessionId: "old-1", status: 3, appId: 620 }]); await r.ready;
+  const info = await r.engine.cloudmatch.resume((await r.engine.cloudmatch.listActive())[0]);
+  assert.equal(info.sessionId, "old-1");
+  assert.ok(info.signalingUrl?.startsWith("wss://"));
+  const put = r.calls.indexOf("PUT /v2/session/old-1");
+  assert.ok(put >= 0 && r.calls.slice(put + 1).includes("GET /v2/session/old-1"), "deve consultar a sessão de novo depois do PUT");
+});

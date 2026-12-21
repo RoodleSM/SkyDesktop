@@ -246,11 +246,28 @@ export class AppController {
       onMessage: (m: Incoming) => this.d.emit.signaling(m as SignalingIncoming),
       onError: (e) => this.d.emit.signalingError(e.message),
     };
-    const client = this.d.signalingFactory
-      ? this.d.signalingFactory(a.info, ev)
-      : new SignalingClient(a.info.sessionId, a.info.signalingUrl, ev, this.d.socketFactory());
-    a.signaling = client;
-    try { await client.connect(); } catch (e) { a.signaling = undefined; throw e; }
+    // Ao retomar uma sessão em segundo plano a nuvem pode demorar a aceitar o signaling (HTTP 404/5xx no WebSocket).
+    // Tenta de novo, a cada vez com o endereço atualizado da sessão, em vez de falhar na primeira.
+    const RETRYABLE = /404|502|503|504|timeout|timed out|ECONNRESET|ECONNREFUSED|socket hang up/i;
+    const MAX_TRIES = 6;
+    for (let attempt = 1; ; attempt++) {
+      const info = a.info;
+      const client = this.d.signalingFactory
+        ? this.d.signalingFactory(info, ev)
+        : new SignalingClient(info.sessionId, info.signalingUrl!, ev, this.d.socketFactory());
+      a.signaling = client;
+      try { await client.connect(); return; } catch (e) {
+        client.close();
+        a.signaling = undefined;
+        if (attempt >= MAX_TRIES || !RETRYABLE.test((e as Error).message) || this.active !== a) throw e;
+        await new Promise<void>((r) => setTimeout(r, Math.min(1000 * attempt, 4000)));
+        if (this.active !== a) throw e;
+        try {
+          const fresh = await this.d.engine.cloudmatch.poll(info);
+          if (fresh.signalingUrl) a.info = { ...info, signalingUrl: fresh.signalingUrl, media: fresh.media ?? info.media };
+        } catch { /* sem rede por um instante: tenta com o endereço que já temos */ }
+      }
+    }
   }
   sendInfo(w: unknown, h: unknown) {
     if (Number.isInteger(w) && Number.isInteger(h) && (w as number) > 0 && (h as number) > 0) this.active?.signaling?.sendPeerInfo(w as number, h as number);

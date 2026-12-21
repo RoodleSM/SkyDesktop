@@ -336,7 +336,13 @@ export class CloudMatchClient {
       url.searchParams.set("keyboardLayout", s.keyboardLayout);
       url.searchParams.set("languageCode", s.gameLanguage);
       const r = await this.call("Session claim failed", "PUT", url.toString(), buildResumeBody(cur.appId, s, this.opts.deviceId));
-      checkResponse(r.context, r.status, r.payload, r.ok);
+      const payload = checkResponse(r.context, r.status, r.payload, r.ok);
+      // Depois do claim a nuvem pode trocar o endereço de signaling; o `cur` de antes do PUT fica velho.
+      // Usa a resposta do PUT e uma consulta nova (como o OpenNOW), nunca o estado anterior ao claim.
+      let fresh = cur;
+      try { if (payload?.session) { const p = parseSession(payload, cur.controlBase, cur.appId); if (p.signalingUrl) fresh = { ...p, controlBase: cur.controlBase }; } } catch { /* usa o poll */ }
+      try { const p = await this.poll(fresh); if (p.signalingUrl) fresh = p; } catch { /* mantém o que já temos */ }
+      return fresh;
     } else if (cur.status !== 1 && cur.status !== 6) {
       throw new EngineError("session_not_resumable", "Esta sessão não pode mais ser retomada");
     }
