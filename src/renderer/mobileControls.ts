@@ -32,6 +32,7 @@ export interface MobileControlsOptions {
   kv: KV;
   haptic?: (ms: number) => void;
   onGuide?: () => void;
+  blocked?: () => boolean;
   video?: HTMLVideoElement;
 }
 
@@ -47,7 +48,7 @@ export function attachMobileControls(o: MobileControlsOptions): MobileControls {
   const detachTouch = attachTrackpad(o.surface, trackpad);
   const pad = mountVirtualPad(o.padRoot, o.haptic);
   const kb = mountVirtualKeyboard(o.keyboardRoot ?? o.padRoot, (vk, pressed, mods) => o.stream.sendKey(vk, pressed, mods), o.haptic);
-  const detachPads = attachPads(o.stream, { virtual: () => (prefs.pad && !kb.visible ? pad.model.snapshot() : undefined), onGuide: o.onGuide });
+  const detachPads = attachPads(o.stream, { virtual: () => (prefs.pad && !kb.visible ? pad.model.snapshot() : undefined), onGuide: o.onGuide, blocked: o.blocked });
 
   const apply = () => {
     pad.setVisible(prefs.pad && !kb.visible);

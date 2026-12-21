@@ -11,6 +11,8 @@ import { applyMotion, attachJelly, attachJellyScroll, closeDialog, isShown, plac
 import { DEFAULT_SETTINGS } from "../engine/types.js";
 import { IpcSignaling } from "./ipcSignaling.js";
 import { cleanError, progressText } from "./progress.js";
+import { createQuickMenu, QM_ICONS, type QmContent, type QmItem } from "./quickmenu.js";
+import { isGuidePressed, type PadLike } from "./gamepad.js";
 
 const api: MobileApi = window.gfn;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -33,9 +35,14 @@ const show = (name: (typeof views)[number]) => {
 })();
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-function toast(message: string) {
+function toast(message: string, action?: [string, () => void]) {
   const el = $("toast");
   el.textContent = message;
+  if (action) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "toast-act"; b.textContent = action[0];
+    b.addEventListener("click", () => { el.hidden = true; action[1](); });
+    el.append(b);
+  }
   el.hidden = false;
   el.classList.remove("toast-in"); void el.offsetWidth; el.classList.add("toast-in");
   clearTimeout(toastTimer);
@@ -524,21 +531,68 @@ const playById = () => {
 };
 $("manual-go").addEventListener("click", playById);
 $<HTMLInputElement>("manual-id").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); playById(); } });
-let remoteApp: string | undefined;
-async function refreshRemote() {
-  const banner = $("resume-banner");
+// ---------- sessão em segundo plano / retomar ----------
+// A sessão fica aberta na nuvem quando o jogo é minimizado ou a conexão cai. Além de perguntar à NVIDIA,
+// guardamos um marcador local: se a consulta falhar (rede ainda voltando), o "Retomar" aparece mesmo assim e a consulta é repetida.
+const BG_KEY = "gfn.bg";
+const BG_MAX_MS = 45 * 60_000;
+interface Bg { appId: string; title?: string; imageUrl?: string; at: number; minimized: boolean }
+function loadBg(): Bg | undefined {
   try {
-    const r = playing ? null : await api.session.remote();
-    remoteApp = r?.appId;
-    banner.hidden = !r;
-    if (r) $("resume-text").textContent = `Há um jogo aberto na nuvem (app ${r.appId}). Retome de onde parou ou encerre para liberar.`;
-  } catch { banner.hidden = true; }
+    const r = JSON.parse(safeKV().getItem(BG_KEY) ?? "null");
+    if (r && /^\d{1,12}$/.test(String(r.appId)) && Number.isFinite(r.at) && Date.now() - r.at < BG_MAX_MS) {
+      return { appId: String(r.appId), title: typeof r.title === "string" ? r.title.slice(0, 120) : undefined, imageUrl: typeof r.imageUrl === "string" && r.imageUrl.startsWith("https://") ? r.imageUrl : undefined, at: r.at, minimized: !!r.minimized };
+    }
+  } catch { /* marcador inválido */ }
+  return undefined;
 }
-$("resume-go").addEventListener("click", () => { if (remoteApp) void play(remoteApp, loadRecents().find((g) => g.id === remoteApp)?.title); });
-$("resume-end").addEventListener("click", async () => {
-  $("resume-banner").hidden = true;
+const saveBg = (b: Bg) => { try { safeKV().setItem(BG_KEY, JSON.stringify(b)); } catch { /* sem armazenamento */ } };
+const clearBg = () => { try { safeKV().removeItem(BG_KEY); } catch { /* ignora */ } };
+
+let remoteApp: string | undefined;
+let remoteInfo: { appId: string; title?: string; imageUrl?: string } | null = null;
+let remoteTimer: ReturnType<typeof setTimeout> | undefined;
+function setRemote(info: { appId: string; title?: string; imageUrl?: string } | null) {
+  const banner = $("resume-banner");
+  const wasHidden = banner.hidden;
+  remoteInfo = info; remoteApp = info?.appId;
+  banner.hidden = !info;
+  if (!info) return;
+  $("resume-text").textContent = `${info.title ?? `App ${info.appId}`} está aberto em segundo plano na nuvem. Retome de onde parou ou encerre para liberar.`;
+  if (wasHidden) replay(banner, "pulse", 3000);
+}
+async function refreshRemote(attempt = 0): Promise<void> {
+  clearTimeout(remoteTimer);
+  if (playing) { $("resume-banner").hidden = true; return; }
+  const bg = loadBg();
+  let r: { appId: string; phase: string } | null = null;
+  let failed = false;
+  try { r = await api.session.remote(); } catch { failed = true; }
+  if (playing) return;
+  if (r) {
+    const known = loadRecents().find((g) => g.id === r!.appId);
+    const same = bg?.appId === r.appId ? bg : undefined;
+    setRemote({ appId: r.appId, title: same?.title ?? known?.title, imageUrl: same?.imageUrl ?? known?.imageUrl });
+    return;
+  }
+  if (bg && (failed || attempt < 3)) {
+    // A consulta falhou (rede voltando) ou a nuvem ainda não listou a sessão: mostra o Retomar pelo marcador e tenta de novo.
+    setRemote(bg);
+    if (attempt < 15) remoteTimer = setTimeout(() => void refreshRemote(attempt + 1), failed ? 4000 : 3000);
+    return;
+  }
+  if (!failed) clearBg();
+  else if (!bg && signedIn && attempt < 3) remoteTimer = setTimeout(() => void refreshRemote(attempt + 1), 4000);
+  setRemote(null);
+}
+const resumeRemote = () => { if (remoteApp) void play(remoteApp, remoteInfo?.title ?? loadRecents().find((g) => g.id === remoteApp)?.title, remoteInfo?.imageUrl); };
+const endRemote = async () => {
+  clearBg(); setRemote(null);
   try { await api.session.endRemote(); toast("Sessão encerrada."); } catch (e) { toast(cleanError(e)); await refreshRemote(); }
-});
+};
+$("resume-go").addEventListener("click", resumeRemote);
+$("resume-end").addEventListener("click", () => void endRemote());
+window.addEventListener("online", () => { if (signedIn && !playing) void refreshRemote(); });
 async function enterLibrary() { await refreshAccount(); show("library"); if (signedIn) void refreshRemote(); setPage(page); }
 
 // ---------- configurações ----------
@@ -713,11 +767,22 @@ function prepareLaunchScreen(appId: string, title: string | undefined, imageUrl:
   }
 }
 
+let curGame: { appId: string; title: string; imageUrl?: string } | undefined;
+let streamCtl: { minimize(): void; end(): void; keyboard(): void; stats(): void; options(): void; keyboardOn(): boolean } | undefined;
+let minimizedByUser = false;
+
 async function play(appId: string, title: string | undefined, imageUrl?: string, altId?: string) {
   if (playing) return;
   if (!signedIn) { setPage("acc"); toast("Entre na sua conta NVIDIA para jogar."); return; }
   playing = true;
+  minimizedByUser = false;
+  clearTimeout(remoteTimer);
+  $("resume-banner").hidden = true;
   rememberRecent(appId, title, imageUrl);
+  const shownTitle = title ?? loadRecents().find((g) => g.id === appId)?.title ?? `App ${appId}`;
+  const shownArt = imageUrl ?? loadRecents().find((g) => g.id === appId)?.imageUrl;
+  let sessionApp = appId;
+  curGame = { appId, title: shownTitle, imageUrl: shownArt };
   show("launch");
   backAction = () => void api.session.cancel();
   $("launch-title").textContent = "Conectando…";
@@ -732,6 +797,7 @@ async function play(appId: string, title: string | undefined, imageUrl?: string,
         try { prepared = await api.session.prepare(altId, title); } catch (e2) { prepared = await viaStoreClient(e2, title); }
       } else prepared = await viaStoreClient(e, title);
     }
+    sessionApp = prepared.appId || appId;
     const settings = await api.settings.get();
     keep = (await runStream(prepared, settings)) === "dropped";
   } catch (e) {
@@ -739,12 +805,18 @@ async function play(appId: string, title: string | undefined, imageUrl?: string,
     if (!/cancel/i.test(m)) toast(m);
   } finally {
     // Queda de conexão/segundo plano: a sessão fica aberta na nuvem para retomar depois. Saída pelo usuário: encerra.
-    if (!keep) await api.session.stop().catch(() => undefined);
-    else await api.session.release().catch(() => undefined);
+    if (!keep) { await api.session.stop().catch(() => undefined); clearBg(); }
+    else {
+      await api.session.release().catch(() => undefined);
+      saveBg({ appId: sessionApp, title: shownTitle, imageUrl: shownArt, at: Date.now(), minimized: minimizedByUser });
+    }
     playing = false;
+    curGame = undefined;
+    qm.close();
     api.setFullscreen(false);
     backAction = undefined;
     await enterLibrary();
+    if (keep) toast(minimizedByUser ? `${shownTitle} ficou em segundo plano.` : "Conexão perdida. Sua sessão continua aberta.", ["Retomar", resumeRemote]);
   }
 }
 
@@ -752,7 +824,7 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
   return new Promise<"exit" | "dropped">((resolve, reject) => {
     const video = $<HTMLVideoElement>("video");
     const hint = $("hint");
-    if ((window as any).gfnDesktop) hint.textContent = "Clique no vídeo para capturar o mouse · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q sair";
+    if ((window as any).gfnDesktop) hint.textContent = "Clique no vídeo para capturar o mouse · F1 menu · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q sair";
     const stats = $("stats");
     let detach: (() => void) | undefined;
     let statsTimer: ReturnType<typeof setInterval> | undefined;
@@ -774,6 +846,8 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
       finished = true;
       detach?.();
       controls?.detach();
+      streamCtl = undefined;
+      qm.close();
       toggleMenu(false);
       clearInterval(statsTimer);
       $("confirm").hidden = true;
@@ -806,7 +880,7 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
       if (reason !== "done") {
         const ended = reason === "bye" || reason === "peer-removed";
         dropped = !ended;
-        toast(ended ? "A sessão foi encerrada pelo servidor." : "Conexão perdida. Sua sessão continua aberta: toque em Retomar.");
+        if (ended) toast("A sessão foi encerrada pelo servidor.");   // queda de conexão: o aviso com "Retomar" aparece ao voltar para o início
       }
       finish();
     });
@@ -817,7 +891,16 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
     attachJellyScroll(menu, () => [...menu.children] as HTMLElement[]);
     $("btn-exit-yes").onclick = () => finish();
     $("btn-exit-no").onclick = () => { confirm.hidden = true; };
-    $("btn-menu").onclick = () => toggleMenu();
+    $("btn-menu").onclick = () => qm.toggle();
+    const minimize = () => { minimizedByUser = true; dropped = true; finish(); };
+    $("btn-menu-bg").onclick = () => { toggleMenu(false); minimize(); };
+    streamCtl = {
+      minimize, end: () => finish(),
+      keyboard: () => { controls?.setKeyboard(!controls.keyboardOpen); $("btn-kb").classList.toggle("active", !!controls?.keyboardOpen); },
+      stats: () => toggleStats(),
+      options: () => toggleMenu(true),
+      keyboardOn: () => !!controls?.keyboardOpen,
+    };
     $("btn-kb").onclick = () => { toggleMenu(false); controls?.setKeyboard(!controls.keyboardOpen); $("btn-kb").classList.toggle("active", !!controls?.keyboardOpen); };
     $("btn-menu-exit").onclick = () => { toggleMenu(false); confirm.hidden = false; };
     const toggleStats = () => {
@@ -835,7 +918,7 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
     };
     // Teclado/mouse físicos (Bluetooth/USB) + toque, gamepad virtual e controles físicos.
     detach = attachCapture(stream, video, { toggleStats, toggleFullscreen() { api.toggleFullscreen?.(); /* no celular é sempre imersivo */ }, requestExit() { confirm.hidden = !confirm.hidden; } });
-    controls = attachMobileControls({ stream, surface: $("touch-surface"), padRoot: $("vpad-root"), keyboardRoot: $("kb-root"), kv: safeKV(), haptic: (ms) => api.vibrate(ms), onGuide: () => toggleMenu() });
+    controls = attachMobileControls({ stream, surface: $("touch-surface"), padRoot: $("vpad-root"), keyboardRoot: $("kb-root"), kv: safeKV(), haptic: (ms) => api.vibrate(ms), onGuide: () => qm.toggle(), blocked: () => qm.isOpen });
     const sync = () => {
       const p = controls!.prefs;
       $<HTMLInputElement>("opt-stretch").checked = p.stretch;
@@ -857,6 +940,74 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
     stream.start().catch((e) => { finished || (detach?.(), finish(e as Error)); });
   });
 }
+
+// ---------- menu rápido (estilo PS5): dentro e fora do jogo ----------
+const click = (id: string) => () => document.getElementById(id)?.click();
+function buildQm(): QmContent {
+  const items: QmItem[] = [];
+  const cards: QmContent["cards"] = [];
+  const has = (id: string) => !!document.getElementById(id);
+  const sys = (): QmItem[] => [
+    ...(has("btn-wifi") ? [{ label: "Wi-Fi", icon: QM_ICONS.wifi, run: click("btn-wifi") }] : []),
+    ...(has("btn-bt") ? [{ label: "Bluetooth", icon: QM_ICONS.bt, run: click("btn-bt") }] : []),
+  ];
+  const settings: QmItem = { label: "Configurações", icon: QM_ICONS.gear, run: click("btn-settings") };
+  const ctl = streamCtl;
+  if (ctl && curGame) {
+    cards.push({ kicker: "JOGANDO AGORA", title: curGame.title, imageUrl: curGame.imageUrl, actions: [
+      { label: "Voltar ao jogo", primary: true, run: () => $("video").focus() },
+      { label: "Minimizar (segundo plano)", run: ctl.minimize },
+    ] });
+    items.push(
+      { label: "Voltar ao jogo", icon: QM_ICONS.play, run: () => $("video").focus() },
+      { label: "Minimizar jogo", icon: QM_ICONS.minimize, run: ctl.minimize },
+      { label: "Teclado", icon: QM_ICONS.keyboard, run: ctl.keyboard, active: ctl.keyboardOn() },
+      { label: "Estatísticas", icon: QM_ICONS.stats, run: ctl.stats },
+      { label: "Ajustes do jogo", icon: QM_ICONS.pad, run: ctl.options },
+      ...sys(), settings,
+      { label: "Encerrar jogo", icon: QM_ICONS.stop, run: ctl.end, danger: true, confirm: "Toque de novo" },
+    );
+  } else if (playing) {
+    items.push({ label: "Cancelar conexão", icon: QM_ICONS.stop, run: () => void api.session.cancel(), danger: true }, ...sys());
+  } else {
+    if (signedIn) {
+      if (remoteInfo) cards.push({ kicker: "EM SEGUNDO PLANO", title: remoteInfo.title ?? `App ${remoteInfo.appId}`, imageUrl: remoteInfo.imageUrl, actions: [
+        { label: "Retomar", primary: true, run: resumeRemote },
+        { label: "Encerrar", danger: true, run: () => void endRemote() },
+      ] });
+      else {
+        const last = loadRecents()[0];
+        if (last) cards.push({ kicker: "CONTINUAR JOGANDO", title: last.title, imageUrl: last.imageUrl, actions: [{ label: "Jogar", primary: true, run: () => void play(last.id, last.title, last.imageUrl) }] });
+      }
+    }
+    const pg = (p: Page) => () => setPage(p);
+    items.push(
+      { label: "Início", icon: QM_ICONS.home, run: pg("home"), active: page === "home" },
+      { label: "Biblioteca", icon: QM_ICONS.lib, run: pg("lib"), active: page === "lib" },
+      { label: "Loja", icon: QM_ICONS.store, run: pg("store"), active: page === "store" },
+      { label: "Conta", icon: QM_ICONS.user, run: pg("acc"), active: page === "acc" },
+      ...sys(),
+      ...(has("btn-browser") ? [{ label: "Navegador", icon: QM_ICONS.browser, run: click("btn-browser") }] : []),
+      settings,
+      { label: "Sair", icon: QM_ICONS.power, run: () => api.exitApp(), danger: true, confirm: "Toque de novo" },
+    );
+  }
+  return { cards, items };
+}
+const qm = createQuickMenu($("qm"), buildQm, {
+  canOpen: () => !document.querySelector("dialog[open]"),
+  onOpen: () => { if (document.pointerLockElement) document.exitPointerLock(); },
+  onClose: () => { if (streamCtl) $("video").focus(); },
+});
+$("st-menu").addEventListener("click", () => qm.toggle());
+// Fora do jogo o botão Guide do controle abre o menu (dentro do jogo quem trata é o attachPads).
+let guideHeld = false;
+setInterval(() => {
+  if (streamCtl) { guideHeld = true; return; }
+  const down = [...(navigator.getGamepads?.() ?? [])].some((p) => !!p && p.mapping === "standard" && isGuidePressed(p as unknown as PadLike));
+  if (down && !guideHeld) qm.toggle();
+  guideHeld = down;
+}, 100);
 
 // ---------- início ----------
 const bootAt = performance.now();

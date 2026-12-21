@@ -159,10 +159,11 @@
       </div>
     </main>
     <footer class="hintbar">
-      <span class="kh"><kbd>/</kbd> Buscar</span><span class="kh"><kbd>Ctrl K</kbd> Loja</span><span class="kh"><kbd>Enter</kbd> Jogar</span><span class="kh"><kbd>F11</kbd> Tela cheia</span><span class="kh"><kbd>Esc</kbd> Voltar</span>
+      <span class="kh"><kbd>/</kbd> Buscar</span><span class="kh"><kbd>Ctrl K</kbd> Loja</span><span class="kh"><kbd>Enter</kbd> Jogar</span><span class="kh"><kbd>F11</kbd> Tela cheia</span><span class="kh"><kbd>F1</kbd> Menu</span><span class="kh"><kbd>Esc</kbd> Voltar</span>
       <i class="sp"></i>
       <span class="tag"><i></i>GeForce NOW<b>|</b>Tema SKYPRO</span>
-      <div class="status" aria-hidden="true">
+      <div class="status">
+        <button id="st-menu" class="st-menu" type="button" aria-label="Abrir menu rápido" title="Menu rápido (F1)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg></button>
         <svg id="st-wifi" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.3a10.5 10.5 0 0 1 14 0M8.2 15.7a6 6 0 0 1 7.6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></svg>
         <svg id="st-bt" class="dim" viewBox="0 0 24 24"><path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="batt"><i id="st-bar"><b id="st-fill"></b></i><span id="st-pct"></span></span>
@@ -204,7 +205,7 @@
       <label class="opt"><span>Sensibilidade</span><input id="opt-sens" type="range" min="0.5" max="4" step="0.1" /></label>
       <label class="opt"><span>Opacidade dos botões</span><input id="opt-opacity" type="range" min="0.2" max="1" step="0.05" /></label>
       <label class="opt"><span>Modo gelatina</span><span class="sw"><input id="opt-jelly" type="checkbox" /><i></i></span></label>
-      <div class="row"><button id="opt-stats">Estatísticas</button><button id="btn-menu-exit">Encerrar sessão</button></div>
+      <div class="row"><button id="opt-stats">Estatísticas</button><button id="btn-menu-bg">Minimizar jogo</button><button id="btn-menu-exit">Encerrar sessão</button></div>
     </div>
     <div id="confirm" class="modal" hidden>
       <div class="card"><p>Encerrar a sessão de jogo?</p>
@@ -237,6 +238,7 @@
     </div>
   </dialog>
 
+  <div id="qm" class="qm" role="dialog" aria-label="Menu rápido" hidden></div>
   <div id="toast" class="toast" hidden></div>
   <script src="renderer.js"></script>
 </body>

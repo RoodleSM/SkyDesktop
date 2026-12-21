@@ -20,7 +20,9 @@ Baseado no protocolo estudado no [OpenNOW](https://github.com/OpenCloudGaming/Op
 
 **Interface:** layout inspirado no OpenNOW (as cores continuam as do SKYPRO, preto e vermelho): barra lateral compacta só com ícones (botão expande com os nomes), topo com busca, card grande "Continuar jogando" com a arte do jogo de fundo, capas 2:3 com botão Jogar ao passar o mouse, filtros em chips e barra de atalhos embaixo. Login em duas colunas. O estilo fica em `src/renderer/desktop.css`, por cima do `styles.css` base. A roda do mouse rola as fileiras horizontais.
 
-**Atalhos:** / busca · Enter joga o jogo em destaque · Ctrl+K busca na Loja · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q menu de saída · Esc volta/fecha janelas (no stream o Esc vai para o jogo).
+**Menu rápido (F1 ou botão Guide do controle):** estilo PS5, dentro e fora do jogo. No jogo: Voltar, **Minimizar jogo** (a sessão continua na nuvem e dá para retomar), Teclado, Estatísticas, Ajustes do jogo, Wi-Fi, Bluetooth, Configurações e Encerrar. Fora do jogo: Início, Biblioteca, Loja, Conta, Wi-Fi, Bluetooth, Navegador, Configurações e Sair, mais o cartão Retomar. Com o menu aberto, o jogo não recebe teclado nem controle. A sessão minimizada ou caída fica salva localmente por 45 min, então o **Retomar** aparece mesmo se a rede demorar a voltar (a consulta é repetida). A nuvem da NVIDIA decide por quanto tempo a sessão fica aberta.
+
+**Atalhos:** F1 menu rápido · busca · Enter joga o jogo em destaque · Ctrl+K busca na Loja · F3 estatísticas · F11 tela cheia · Ctrl+Shift+Q menu de saída · Esc volta/fecha janelas (no stream o Esc vai para o jogo).
 
 ## SkyOS: ISO bootável para PC Intel
 

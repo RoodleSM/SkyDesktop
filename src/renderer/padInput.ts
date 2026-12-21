@@ -7,6 +7,8 @@ export interface PadInputOptions {
   virtual?: () => PadLike | undefined;
   /** Botão Guide de um controle físico. */
   onGuide?: () => void;
+  /** true enquanto o menu rápido está aberto: o jogo recebe o controle zerado. */
+  blocked?: () => boolean;
   getPads?: () => ArrayLike<PadLike | null>;
   intervalMs?: number;
   now?: () => number;
@@ -33,13 +35,15 @@ export function attachPads(stream: StreamSession, o: PadInputOptions = {}): () =
   const poll = () => {
     // Pausado (app em segundo plano): o servidor já foi zerado. Esquece o último estado para reenviar ao voltar.
     if (stream.isPaused) { last.clear(); sentAt.clear(); lastCount = 0; return; }
-    const phys = connectedStandardPads(getPads());
-    const virt = o.virtual?.();
-    const count = Math.max(phys.length, virt ? 1 : 0);
-    const bitmap = padBitmap(count);
-    const guide = phys.some(isGuidePressed);
+    const real = connectedStandardPads(getPads());
+    const guide = real.some(isGuidePressed);
     if (guide && !guideLatched) o.onGuide?.();
     guideLatched = guide;
+    const blocked = o.blocked?.() === true;
+    const phys = blocked ? [] : real;
+    const virt = blocked ? undefined : o.virtual?.();
+    const count = Math.max(phys.length, virt ? 1 : 0);
+    const bitmap = padBitmap(count);
     for (let slot = count; slot < lastCount; slot++) { stream.sendGamepad(neutral(slot, bitmap)); last.delete(slot); sentAt.delete(slot); }
     for (let slot = 0; slot < count; slot++) {
       let state = phys[slot] ? toGamepadState(phys[slot], slot, bitmap) : toGamepadState(virt!, slot, bitmap);
