@@ -47,7 +47,8 @@ export function attachMobileControls(o: MobileControlsOptions): MobileControls {
   const trackpad = new Trackpad(sink, { sensitivity: prefs.sensitivity });
   const detachTouch = attachTrackpad(o.surface, trackpad);
   const pad = mountVirtualPad(o.padRoot, o.haptic);
-  const kb = mountVirtualKeyboard(o.keyboardRoot ?? o.padRoot, (vk, pressed, mods) => o.stream.sendKey(vk, pressed, mods), o.haptic);
+  let closeKb = () => undefined as void;
+  const kb = mountVirtualKeyboard(o.keyboardRoot ?? o.padRoot, (vk, pressed, mods) => o.stream.sendKey(vk, pressed, mods), o.haptic, () => closeKb());
   const detachPads = attachPads(o.stream, { virtual: () => (prefs.pad && !kb.visible ? pad.model.snapshot() : undefined), onGuide: o.onGuide, blocked: o.blocked });
 
   const apply = () => {
@@ -58,6 +59,7 @@ export function attachMobileControls(o: MobileControlsOptions): MobileControls {
     o.padRoot.style.setProperty("--vpad-opacity", String(prefs.padOpacity));
   };
   apply();
+  closeKb = () => { kb.setVisible(false); apply(); };
   const save = () => { savePrefs(o.kv, prefs); apply(); };
 
   return {

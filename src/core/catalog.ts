@@ -47,3 +47,21 @@ export class Catalog {
     return this.cache.filter((g) => !q || g.searchText.includes(q)).slice(0, limit).map(({ searchText: _s, ...g }) => g);
   }
 }
+
+/** Capas alternativas (na ordem) quando a principal não existe: a Steam nem sempre tem a arte vertical. */
+export function coverFallbacks(url: string): string[] {
+  const m = /^(https:\/\/cdn\.cloudflare\.steamstatic\.com\/steam\/apps\/\d+)\/library_600x900(?:_2x)?\.jpg$/.exec(url);
+  return m ? [`${m[1]}/library_600x900.jpg`, `${m[1]}/header.jpg`, `${m[1]}/capsule_616x353.jpg`].filter((u) => u !== url) : [];
+}
+/** Letras da capa gerada (jogo sem imagem): até 2 iniciais. */
+export function coverInitials(title: string): string {
+  const words = title.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w && !/^(the|a|an|of|de|da|do|o|os|as)$/i.test(w));
+  const w = words.length ? words : [title.trim() || "?"];
+  return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[1][0]).toUpperCase();
+}
+/** Cor da capa gerada: sempre dentro da família vinho/vermelho do SKYPRO, mas diferente de jogo para jogo. */
+export function coverHue(title: string): number {
+  let h = 0;
+  for (const c of title) h = (h * 31 + c.codePointAt(0)!) >>> 0;
+  return (340 + (h % 50)) % 360;
+}

@@ -82,17 +82,73 @@ const FN: Key[][] = [
 
 export interface VirtualKeyboardUi { model: VirtualKeyboardModel; setVisible(v: boolean): void; readonly visible: boolean; destroy(): void }
 
-export function mountVirtualKeyboard(root: HTMLElement, sink: KeySink, haptic: (ms: number) => void = () => undefined): VirtualKeyboardUi {
+const POS_KEY = "skypro.vkPos";
+const WIDTHS = [380, 480, 600, 720, 860, 1000];
+interface Pos { x: number; y: number; w: number }
+const loadPos = (): Pos | null => {
+  try { const v = JSON.parse(localStorage.getItem(POS_KEY) ?? "null"); return v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.w) ? v : null; } catch { return null; }
+};
+const savePos = (p: Pos) => { try { localStorage.setItem(POS_KEY, JSON.stringify(p)); } catch { /* sem armazenamento */ } };
+
+/** Teclado flutuante: arraste pela barra de cima, mude o tamanho com − / + e feche no ×. A posição fica salva. */
+export function mountVirtualKeyboard(root: HTMLElement, sink: KeySink, haptic: (ms: number) => void = () => undefined, onClose: () => void = () => undefined): VirtualKeyboardUi {
   const model = new VirtualKeyboardModel(sink);
   const el = document.createElement("div");
-  el.className = "vkb";
+  el.className = "vkb floating";
   el.hidden = true;
+  const bar = document.createElement("div"); bar.className = "vkbar";
+  const body = document.createElement("div"); body.className = "vkbody";
+  el.append(bar, body);
   let layer: "main" | "fn" = "main";
+  const pos: Pos = loadPos() ?? { x: NaN, y: NaN, w: 720 };
+
+  const place = () => {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = Math.max(300, Math.min(pos.w, vw - 12));
+    el.style.width = `${w}px`; el.style.setProperty("--vkw", `${w}px`);
+    const r = el.getBoundingClientRect();
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) { pos.x = (vw - w) / 2; pos.y = vh - r.height - 14; } // primeira vez: embaixo, centralizado
+    pos.x = Math.min(Math.max(0, pos.x), Math.max(0, vw - w));
+    pos.y = Math.min(Math.max(0, pos.y), Math.max(0, vh - r.height));
+    el.style.left = `${pos.x}px`; el.style.top = `${pos.y}px`;
+  };
+
+  // barra: alça de arrastar + tamanho + fechar
+  const grip = document.createElement("span"); grip.className = "vkgrip"; grip.textContent = "⠿ Teclado · arraste para mover";
+  const mkBtn = (txt: string, label: string, fn: () => void) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.title = label; b.setAttribute("aria-label", label);
+    b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); haptic(6); fn(); });
+    return b;
+  };
+  const resize = (dir: number) => {
+    const i = WIDTHS.findIndex((w) => w >= pos.w - 1);
+    pos.w = WIDTHS[Math.min(WIDTHS.length - 1, Math.max(0, (i < 0 ? WIDTHS.length - 1 : i) + dir))];
+    place(); savePos(pos);
+  };
+  bar.append(grip, mkBtn("−", "Teclado menor", () => resize(-1)), mkBtn("+", "Teclado maior", () => resize(1)), mkBtn("×", "Fechar teclado", () => onClose()));
+  let drag: { id: number; dx: number; dy: number } | undefined;
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.target instanceof HTMLButtonElement) return;
+    e.preventDefault(); e.stopPropagation();
+    drag = { id: e.pointerId, dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+    bar.setPointerCapture(e.pointerId); el.classList.add("moving");
+  });
+  bar.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    pos.x = e.clientX - drag.dx; pos.y = e.clientY - drag.dy; place();
+  });
+  const endDrag = (e: PointerEvent) => { if (drag && e.pointerId === drag.id) { drag = undefined; el.classList.remove("moving"); savePos(pos); } };
+  bar.addEventListener("pointerup", endDrag);
+  bar.addEventListener("pointercancel", endDrag);
+  const onResize = () => { if (!el.hidden) place(); };
+  window.addEventListener("resize", onResize);
+
   const refresh = () => {
-    el.querySelectorAll<HTMLElement>(".vk[data-mod]").forEach((b) => { b.dataset.state = model.state(b.dataset.code!); });
+    body.querySelectorAll<HTMLElement>(".vk[data-mod]").forEach((b) => { b.dataset.state = model.state(b.dataset.code!); });
   };
   const render = () => {
-    el.replaceChildren();
+    body.replaceChildren();
     for (const row of layer === "main" ? MAIN : FN) {
       const r = document.createElement("div");
       r.className = "vkrow";
@@ -107,7 +163,7 @@ export function mountVirtualKeyboard(root: HTMLElement, sink: KeySink, haptic: (
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault(); e.stopPropagation();
           haptic(6);
-          if (key.code === "Fn" || key.code === "Main") { layer = key.code === "Fn" ? "fn" : "main"; render(); return; }
+          if (key.code === "Fn" || key.code === "Main") { layer = key.code === "Fn" ? "fn" : "main"; render(); place(); return; }
           b.setPointerCapture(e.pointerId); ids.add(e.pointerId);
           if (isStickyMod(key.code)) { model.tapModifier(key.code); refresh(); return; }
           if (ids.size === 1) { model.down(key.code); b.classList.add("on"); }
@@ -121,7 +177,7 @@ export function mountVirtualKeyboard(root: HTMLElement, sink: KeySink, haptic: (
         b.addEventListener("lostpointercapture", end);
         r.append(b);
       }
-      el.append(r);
+      body.append(r);
     }
     refresh();
   };
@@ -131,7 +187,11 @@ export function mountVirtualKeyboard(root: HTMLElement, sink: KeySink, haptic: (
   return {
     model,
     get visible() { return !el.hidden; },
-    setVisible(v) { el.hidden = !v; if (!v) { model.releaseAll(); layer = "main"; render(); } },
-    destroy() { model.releaseAll(); el.remove(); },
+    setVisible(v) {
+      el.hidden = !v;
+      if (v) place();
+      else { model.releaseAll(); layer = "main"; render(); }
+    },
+    destroy() { model.releaseAll(); window.removeEventListener("resize", onResize); el.remove(); },
   };
 }

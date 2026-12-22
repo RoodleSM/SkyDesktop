@@ -288,7 +288,7 @@ export function mapLibraryGame(item: any): LibraryGame | undefined {
   if (!title || owned.length === 0) return undefined;
   const pick = owned.find((v) => v.gfn.library.selected === true) ?? owned[0];
   const img = item.images ?? {};
-  const imageUrl = [img.GAME_BOX_ART, img.KEY_ART, img.KEY_IMAGE, img.TV_BANNER].find((u) => typeof u === "string" && u.startsWith("https://"));
+  const imageUrl = [img.GAME_BOX_ART, img.KEY_ART, img.KEY_IMAGE, img.TV_BANNER, img.HERO_IMAGE, img.FEATURE_IMAGE].find((u) => typeof u === "string" && u.startsWith("https://"));
   return {
     id: pick.id, title, store: String(pick.appStore ?? "Unknown"), imageUrl,
     stores: [...new Set(owned.map((v) => String(v.appStore ?? "Unknown")))],

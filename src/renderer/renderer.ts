@@ -11,6 +11,7 @@ import { applyMotion, attachJelly, attachJellyScroll, closeDialog, isShown, plac
 import { DEFAULT_SETTINGS } from "../engine/types.js";
 import { IpcSignaling } from "./ipcSignaling.js";
 import { cleanError, progressText } from "./progress.js";
+import { coverFallbacks, coverInitials, coverHue } from "../core/catalog.js";
 import { parseNowPlaying, type NowPlaying } from "../core/media.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
@@ -173,12 +174,18 @@ let searchSeq = 0;
 function artImage(box: HTMLElement, url: string, onFail?: () => void) {
   const img = document.createElement("img");
   img.alt = ""; img.referrerPolicy = "no-referrer"; img.decoding = "async";
+  const queue = coverFallbacks(url); // se a arte vertical não existir, tenta as outras antes de desistir
   img.addEventListener("load", () => {
-    if (img.naturalWidth / Math.max(1, img.naturalHeight) > 1.1) { box.classList.add("wide"); box.style.setProperty("--art", `url("${url.replace(/["\\]/g, "")}")`); }
+    if (img.naturalWidth / Math.max(1, img.naturalHeight) > 1.1) { box.classList.add("wide"); box.style.setProperty("--art", `url("${img.src.replace(/["\\]/g, "")}")`); }
   });
-  img.addEventListener("error", () => { img.remove(); onFail?.(); });
+  img.addEventListener("error", () => { const next = queue.shift(); if (next) { img.src = next; return; } img.remove(); onFail?.(); });
   img.src = url;
   box.append(img);
+}
+/** Todo jogo tem capa: sem imagem (ou se ela falhar), aparece uma capa gerada com as iniciais e a cor do título. */
+function coverPlaceholder(el: HTMLElement, title: string) {
+  el.dataset.ini = coverInitials(title);
+  el.style.setProperty("--h", String(coverHue(title)));
 }
 
 const ICON_CLOUD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.2a4.2 4.2 0 0 1-.6-8.3A6.2 6.2 0 0 1 18.2 9.6a4.3 4.3 0 0 1-.4 8.6z" fill="currentColor"/></svg>';
@@ -192,6 +199,7 @@ function tile(g: Game): HTMLElement {
   b.setAttribute("aria-label", g.title);
   const art = document.createElement("div");
   art.className = "art";
+  coverPlaceholder(art, g.title);
   if (g.imageUrl) artImage(art, g.imageUrl, () => b.classList.add("noart"));
   else b.classList.add("noart");
   const t = document.createElement("div"); t.className = "t"; t.textContent = g.title;
@@ -412,6 +420,7 @@ function pcard(g: Game, first: boolean, label: string): HTMLElement {
   b.type = "button";
   b.className = first ? "pcard first" : "pcard";
   b.setAttribute("aria-label", `${label}: ${g.title}`);
+  coverPlaceholder(b, g.title);
   if (g.imageUrl) artImage(b, g.imageUrl, () => b.classList.add("noart")); else b.classList.add("noart");
   const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = g.title;
   const go = document.createElement("div"); go.className = "go";

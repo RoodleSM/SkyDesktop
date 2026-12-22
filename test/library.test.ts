@@ -186,3 +186,19 @@ test("cliente da loja: acha a variante STEAM disponível; erro mostra os filtros
   const bad = rig({ gql: (q: string) => /__type/.test(q) ? { data: { __type: { inputFields: [{ name: "types" }, { name: "variants" }] } } } : { errors: [{ message: "bad filter" }] } });
   await assert.rejects(bad.lib.storeClient(), (e: any) => e.code === "store_client_failed" && /types,variants/.test(e.message));
 });
+
+test("capas: alternativas da Steam, iniciais e cor da capa gerada", async () => {
+  const { coverFallbacks, coverInitials, coverHue } = await import("../src/core/catalog.js");
+  const u = "https://cdn.cloudflare.steamstatic.com/steam/apps/620/library_600x900_2x.jpg";
+  assert.deepEqual(coverFallbacks(u).map((x) => x.split("/").pop()), ["library_600x900.jpg", "header.jpg", "capsule_616x353.jpg"]);
+  assert.deepEqual(coverFallbacks("https://img/x.jpg"), []);
+  assert.equal(coverInitials("The Witcher 3: Wild Hunt"), "W3");
+  assert.equal(coverInitials("Portal"), "PO");
+  assert.equal(coverInitials("???"), "??");
+  const h = coverHue("Fortnite"); assert.ok(h >= 340 || h < 30); assert.equal(coverHue("Fortnite"), h);
+});
+test("capas: biblioteca usa imagens extras quando a arte vertical falta", () => {
+  const owned = { id: "5", appStore: "STEAM", gfn: { library: { status: "OWNED" } } };
+  assert.equal(mapLibraryGame({ title: "X", images: { HERO_IMAGE: "https://img/hero.jpg" }, variants: [owned] })!.imageUrl, "https://img/hero.jpg");
+  assert.equal(mapLibraryGame({ title: "X", images: { GAME_BOX_ART: "https://img/box.jpg", HERO_IMAGE: "https://img/hero.jpg" }, variants: [owned] })!.imageUrl, "https://img/box.jpg");
+});
