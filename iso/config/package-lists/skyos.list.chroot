@@ -34,6 +34,7 @@ polkitd
 pipewire
 pipewire-pulse
 pipewire-alsa
+pulseaudio-utils
 wireplumber
 alsa-utils
 bluez
@@ -42,6 +43,8 @@ libspa-0.2-bluetooth
 fonts-noto-core
 fonts-noto-color-emoji
 fonts-dejavu-core
+# --- Spotify (plano B de instalação) ---
+flatpak
 # --- navegador e instalador ---
 firefox-esr
 firefox-esr-l10n-pt-br

@@ -447,3 +447,9 @@ dialog.wifi.busy .wf-card { cursor: progress; } .wf-card button:disabled, .wf-ca
 @media (max-width:760px) { .qm-cards { overflow-x:auto; scrollbar-width:none; } .qm-card { flex:0 0 62vw; } .qm-bar { overflow-x:auto; justify-content:flex-start; gap:18px; padding:0 2vw 3vh; } .qm-item { flex:0 0 auto; } }
 .toast .toast-act { margin-left:10px; min-height:0; padding:4px 12px; border-radius:14px; background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
 .resume.pulse { animation:qmarm .9s ease-in-out 3 alternate; }
+
+/* Volume */
+.vol-row { display: flex; align-items: center; gap: 14px; }
+.vol-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; min-height: 0; padding: 0; }
+.vol-step { width: 48px; padding: 0; font-size: 22px; line-height: 1; }
+.vol-pct { width: 58px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }

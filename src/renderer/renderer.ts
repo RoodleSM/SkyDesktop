@@ -1035,26 +1035,30 @@ function buildQm(): QmContent {
 
   const mk = (label: string, icon: string, run: () => void, o: Partial<QmItem> = {}): QmItem => ({ label, icon, run, ...o });
   const sys = (id: string, label: string, icon: string, o: Partial<QmItem> = {}) => mk(label, icon, has(id) ? click(id) : () => toast(`${label} indisponível aqui.`), o);
+  // Eventos tratados em src/desktop (volume, Spotify). Se ninguém tratar (ex.: navegador comum), usa o plano B.
+  const ask = (ev: string, fallback: () => void) => () => { if (window.dispatchEvent(new CustomEvent(ev, { cancelable: true }))) fallback(); };
+  const volume = mk("Volume", QM_ICONS.volume, ask("skypro:volume", () => { const v = $<HTMLVideoElement>("video"); v.muted = !v.muted; toast(v.muted ? "Som desligado." : "Som ligado."); }));
+  const music = mk("Spotify", QM_ICONS.music, ask("skypro:spotify", () => { window.open("https://open.spotify.com", "_blank", "noopener"); }));
   const items: QmItem[] = inGame ? [
     mk("Voltar ao jogo", QM_ICONS.home, () => $("video").focus(), { active: true }),
-    mk("Minimizar jogo", QM_ICONS.apps, ctl!.minimize),
-    mk("Notificações", QM_ICONS.bell, () => toast(notes[0] ?? "Nenhuma notificação."), { dot: notes.length ? "alert" : undefined }),
-    mk("Amigos", QM_ICONS.friends, () => toast("Amigos ainda não estão disponíveis neste app.")),
+    mk("Minimizar jogo", QM_ICONS.minimize, ctl!.minimize),
     mk("Teclado", QM_ICONS.keyboard, ctl!.keyboard, { active: ctl!.keyboardOn() }),
-    mk($<HTMLVideoElement>("video").muted ? "Ativar som" : "Mudo", QM_ICONS.volume, () => { const v = $<HTMLVideoElement>("video"); v.muted = !v.muted; }, { active: $<HTMLVideoElement>("video").muted }),
     mk("Estatísticas", QM_ICONS.stats, ctl!.stats),
     mk("Ajustes do jogo", QM_ICONS.pad, ctl!.options, { dot: pads.length ? "online" : undefined }),
-    mk("Configurações", QM_ICONS.user, click("btn-settings"), { avatar: { src: signedIn ? avatarSrc() : undefined, c1: avatarColor()[0], c2: avatarColor()[1] }, dot: signedIn ? "online" : undefined }),
+    sys("btn-wifi", "Wi-Fi", QM_ICONS.wifi),
+    music,
+    volume,
+    mk("Configurações", QM_ICONS.gear, click("btn-settings")),
     mk("Encerrar jogo", QM_ICONS.power, ctl!.end, { danger: true, confirm: "Toque de novo" }),
   ] : [
     mk("Início", QM_ICONS.home, pg("home"), { active: page === "home" }),
     mk("Biblioteca", QM_ICONS.apps, pg("lib"), { active: page === "lib" }),
     mk("Notificações", QM_ICONS.bell, () => toast(notes[0] ?? "Nenhuma notificação."), { dot: notes.length ? "alert" : undefined }),
-    mk("Amigos", QM_ICONS.friends, pg("acc")),
-    has("btn-browser") ? mk("Navegador", QM_ICONS.music, click("btn-browser")) : mk("Loja", QM_ICONS.store, pg("store"), { active: page === "store" }),
-    sys("btn-wifi", "Wi-Fi", QM_ICONS.volume),
-    sys("btn-bt", "Bluetooth", QM_ICONS.mic),
-    mk("Configurações", QM_ICONS.pad, click("btn-settings"), { dot: pads.length ? "online" : undefined }),
+    sys("btn-wifi", "Wi-Fi", QM_ICONS.wifi),
+    sys("btn-bt", "Bluetooth", QM_ICONS.bt),
+    music,
+    volume,
+    mk("Configurações", QM_ICONS.gear, click("btn-settings")),
     mk("Conta", QM_ICONS.user, pg("acc"), { active: page === "acc", avatar: { src: signedIn ? avatarSrc() : undefined, c1: signedIn ? avatarColor()[0] : "#3a363d", c2: signedIn ? avatarColor()[1] : "#1d1b20" }, dot: signedIn ? "online" : undefined }),
     playing ? mk("Cancelar conexão", QM_ICONS.power, () => void api.session.cancel(), { danger: true }) : mk("Sair", QM_ICONS.power, () => api.exitApp(), { danger: true, confirm: "Toque de novo" }),
   ];

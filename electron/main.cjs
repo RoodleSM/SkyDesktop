@@ -161,6 +161,53 @@ handle("gfn:wifiConnect", async (o) => {
 });
 handle("gfn:wifiRadio", async (o) => { const r = await nmcli(["radio", "wifi", o.on ? "on" : "off"], 8000); return { ok: r.ok, err: r.err }; });
 
+handle("gfn:wifiDisconnect", async () => {
+  const d = await nmcli(["-t", "-f", "DEVICE,TYPE", "device"], 8000);
+  const dev = d.out.split("\n").map((l) => l.split(":")).find((p) => p[1] === "wifi");
+  if (!dev || !/^[A-Za-z0-9_.-]{1,32}$/.test(dev[0])) return { ok: false, err: "no wifi device" };
+  const r = await nmcli(["device", "disconnect", dev[0]], 15000); // o NetworkManager não reconecta sozinho depois de um disconnect manual
+  return { ok: r.ok, err: r.err || r.out };
+});
+
+// ---------------------------------------------------------------- Áudio (PipeWire/PulseAudio via pactl, só no Linux)
+// O renderer interpreta a saída (src/core/audio.ts); aqui só rodamos o pactl, sem shell e com argumentos validados.
+const pa = (args, timeout = 6000) => new Promise((resolve) => {
+  execFile("pactl", args, { timeout, env: { ...process.env, LC_ALL: "C" } }, (err, stdout, stderr) => resolve({
+    ok: !err, missing: !!(err && err.code === "ENOENT"), out: String(stdout || ""), err: String(stderr || (err && err.message) || "").trim(),
+  }));
+});
+handle("gfn:audioStatus", async () => {
+  if (process.platform !== "linux") return { available: false };
+  const [vol, mute, sinks, def] = await Promise.all([
+    pa(["get-sink-volume", "@DEFAULT_SINK@"]), pa(["get-sink-mute", "@DEFAULT_SINK@"]),
+    pa(["--format=json", "list", "sinks"]), pa(["get-default-sink"]),
+  ]);
+  if (vol.missing || !vol.ok) return { available: false };
+  const short = sinks.ok ? "" : (await pa(["list", "short", "sinks"])).out;
+  return { available: true, vol: vol.out, mute: mute.out, sinks: sinks.ok ? sinks.out : "", short, def: def.out };
+});
+handle("gfn:audioVolume", async (o) => {
+  const p = Math.round(Number(o && o.percent));
+  if (!Number.isFinite(p) || p < 0 || p > 100) return { ok: false, err: "invalid" };
+  const r = await pa(["set-sink-volume", "@DEFAULT_SINK@", `${p}%`]);
+  return { ok: r.ok, err: r.err };
+});
+handle("gfn:audioMute", async (o) => {
+  const v = o && o.muted === "toggle" ? "toggle" : o && o.muted ? "1" : "0";
+  const r = await pa(["set-sink-mute", "@DEFAULT_SINK@", v]);
+  return { ok: r.ok, err: r.err };
+});
+handle("gfn:audioOutput", async (o) => {
+  const name = String((o && o.name) || "");
+  if (!/^[A-Za-z0-9_.:+@-]{1,200}$/.test(name)) return { ok: false, err: "invalid" };
+  const r = await pa(["set-default-sink", name]);
+  if (r.ok) { // move o que já está tocando para a nova saída
+    const inputs = await pa(["list", "short", "sink-inputs"]);
+    for (const line of inputs.out.split("\n")) { const id = line.split("\t")[0]; if (/^\d+$/.test(id)) await pa(["move-sink-input", id, name]); }
+  }
+  return { ok: r.ok, err: r.err };
+});
+
 // ---------------------------------------------------------------- Programas do sistema (SkyOS: Firefox e instalador)
 // Lista fechada: o renderer só escolhe um nome; o comando e os argumentos ficam aqui, sem shell.
 const SYS_APPS = {
@@ -174,18 +221,44 @@ handle("gfn:appsAvailable", async () => {
   const [browser, installer] = await Promise.all([has(SYS_APPS.browser.bin), has(SYS_APPS.installer.bin)]);
   return { browser, installer };
 });
-handle("gfn:launchApp", (o) => {
-  const def = Object.prototype.hasOwnProperty.call(SYS_APPS, o.name) ? SYS_APPS[o.name] : null;
-  if (!def || process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
-  const old = sysChildren.get(o.name);
+const hasBin = (bin) => new Promise((res) => execFile("sh", ["-c", `command -v ${bin}`], (err) => res(!err)));
+const flatpakHas = (id) => new Promise((res) => execFile("flatpak", ["info", "--user", id], (e1) => { if (!e1) return res(true); execFile("flatpak", ["info", id], (e2) => res(!e2)); }));
+/** Spotify: programa instalado na ISO (spotify-client) ou, se faltar, o Flatpak instalado pelo usuário. */
+const spotifyCmd = async () => {
+  if (await hasBin("spotify")) return { bin: "spotify", args: [] };
+  if (await flatpakHas("com.spotify.Client")) return { bin: "flatpak", args: ["run", "com.spotify.Client"] };
+  return null;
+};
+SYS_APPS["spotify-web"] = { bin: "skyos-browser", args: ["https://open.spotify.com"] };
+handle("gfn:launchApp", async (o) => {
+  const name = String((o && o.name) || "");
+  let def = null;
+  if (name === "spotify") {
+    if (process.platform !== "linux") return { ok: false, err: "unavailable" };
+    def = await spotifyCmd();
+    if (!def) return { ok: false, err: "missing" };
+  } else {
+    def = Object.prototype.hasOwnProperty.call(SYS_APPS, name) ? SYS_APPS[name] : null;
+    if (!def || process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
+  }
+  const old = sysChildren.get(name);
   if (old && old.exitCode === null) return { ok: true, already: true }; // já aberto: não abre outro
   try {
     const child = spawn(def.bin, def.args, { stdio: "ignore", detached: false, env: { ...process.env } });
-    sysChildren.set(o.name, child);
-    child.on("error", () => sysChildren.delete(o.name));
-    child.on("exit", () => { sysChildren.delete(o.name); send("gfn:event", { event: "appClosed", data: { name: o.name } }); });
+    sysChildren.set(name, child);
+    child.on("error", () => sysChildren.delete(name));
+    child.on("exit", () => { sysChildren.delete(name); send("gfn:event", { event: "appClosed", data: { name } }); });
     return { ok: true };
   } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
+});
+handle("gfn:spotifyInstall", async () => {
+  if (process.platform !== "linux") return { ok: false, err: "unavailable" };
+  const run = (args, t) => new Promise((res) => execFile("flatpak", args, { timeout: t, env: { ...process.env, LC_ALL: "C" } }, (err, so, se) => res({ ok: !err, missing: !!(err && err.code === "ENOENT"), err: String(se || (err && err.message) || "").trim() })));
+  const add = await run(["--user", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"], 60000);
+  if (add.missing) return { ok: false, err: "noflatpak" };
+  if (!add.ok) return { ok: false, err: add.err };
+  const ins = await run(["--user", "install", "-y", "--noninteractive", "flathub", "com.spotify.Client"], 25 * 60000);
+  return { ok: ins.ok, err: ins.err };
 });
 
 // ---------------------------------------------------------------- Bluetooth (BlueZ / bluetoothctl, só no Linux)

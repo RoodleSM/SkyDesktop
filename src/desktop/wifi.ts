@@ -6,6 +6,7 @@ interface WifiBridge {
   wifiScan(o: { rescan?: boolean }): Promise<{ ok: boolean; out: string; err: string }>;
   wifiConnect(o: { ssid: string; password?: string }): Promise<{ ok: boolean; err: string }>;
   wifiRadio(o: { on: boolean }): Promise<{ ok: boolean; err: string }>;
+  wifiDisconnect?(): Promise<{ ok: boolean; err: string }>;
 }
 const bridge = (window as unknown as { gfnDesktop?: WifiBridge }).gfnDesktop;
 
@@ -41,8 +42,9 @@ async function init() {
   const foot = el("footer", "wf-foot");
   const refresh = el("button", "wf-btn", "Atualizar"); refresh.type = "button";
   const radioBtn = el("button", "wf-btn", "Ligar o Wi-Fi"); radioBtn.type = "button"; radioBtn.hidden = true;
+  const disc = el("button", "wf-btn", "Desconectar"); disc.type = "button"; disc.hidden = true;
   const close = el("button", "wf-btn", "Fechar"); close.type = "button";
-  foot.append(refresh, radioBtn, el("i", "wf-sp"), close);
+  foot.append(refresh, disc, radioBtn, el("i", "wf-sp"), close);
   card.append(head, list, passBox, msg, foot);
   document.body.append(dlg);
 
@@ -54,7 +56,7 @@ async function init() {
   let timer: ReturnType<typeof setInterval> | undefined;
 
   const setMsg = (text: string, kind: "" | "err" | "ok" = "") => { msg.textContent = text; msg.hidden = !text; msg.className = "wf-msg " + kind; };
-  const setBusy = (b: boolean) => { busy = b; dlg.classList.toggle("busy", b); for (const x of [go, refresh, radioBtn, eye]) x.disabled = b; passInput.disabled = b; };
+  const setBusy = (b: boolean) => { busy = b; dlg.classList.toggle("busy", b); for (const x of [go, refresh, radioBtn, eye, disc]) x.disabled = b; passInput.disabled = b; };
 
   const renderState = () => {
     if (!state) return;
@@ -65,6 +67,7 @@ async function init() {
     else stateLine.textContent = "Sem conexão. Escolha uma rede.";
     stateLine.classList.toggle("ok", !!state.online);
     radioBtn.hidden = !(state.hasWifi && !state.radioOn);
+    disc.hidden = !(state.hasWifi && state.radioOn && state.ssid && bridge.wifiDisconnect);
   };
 
   const renderList = () => {
@@ -124,6 +127,13 @@ async function init() {
   }
   const submit = () => { if (selected && !busy) void connect(selected, passInput.value); };
 
+  disc.addEventListener("click", async () => {
+    if (busy || !bridge.wifiDisconnect) return;
+    setBusy(true); setMsg("Desconectando…");
+    const r = await bridge.wifiDisconnect().catch((e: unknown) => ({ ok: false, err: String(e) }));
+    setBusy(false);
+    if (r.ok) { setMsg("Desconectado.", "ok"); await loadState(); await scan(false); } else setMsg("Não foi possível desconectar.", "err");
+  });
   go.addEventListener("click", submit);
   passInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
   eye.addEventListener("click", () => { const show = passInput.type === "password"; passInput.type = show ? "text" : "password"; eye.textContent = show ? "Ocultar" : "Mostrar"; });
