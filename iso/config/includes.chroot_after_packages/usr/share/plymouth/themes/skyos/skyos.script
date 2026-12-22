@@ -1,0 +1,57 @@
+# Tela de inicializacao do SKYPRO: fundo preto, arte, nome e indicador de carregamento girando.
+Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+# arte (circulo com anel vermelho)
+logo_img = Image("logo.png");
+ls = (sh * 0.30) / logo_img.GetHeight();
+logo_img = logo_img.Scale(logo_img.GetWidth() * ls, logo_img.GetHeight() * ls);
+logo = Sprite(logo_img);
+logo_y = sh * 0.24;
+logo.SetX(sw / 2 - logo_img.GetWidth() / 2);
+logo.SetY(logo_y);
+
+# nome
+word_img = Image("wordmark.png");
+ws = (sh * 0.05) / word_img.GetHeight();
+word_img = word_img.Scale(word_img.GetWidth() * ws, word_img.GetHeight() * ws);
+word = Sprite(word_img);
+word_y = logo_y + logo_img.GetHeight() + sh * 0.04;
+word.SetX(sw / 2 - word_img.GetWidth() / 2);
+word.SetY(word_y);
+
+# indicador de carregamento: pontos em circulo, um "cometa" gira
+N = 8;
+dot_src = Image("dot.png");
+ds = (sh * 0.018) / dot_src.GetHeight();
+dot_img = dot_src.Scale(dot_src.GetWidth() * ds, dot_src.GetHeight() * ds);
+cx = sw / 2;
+cy = word_y + word_img.GetHeight() + sh * 0.085;
+radius = sh * 0.032;
+for (i = 0; i < N; i++) {
+  a = i * 6.2831853 / N;
+  dots[i] = Sprite(dot_img);
+  dots[i].SetX(cx + Math.Sin(a) * radius - dot_img.GetWidth() / 2);
+  dots[i].SetY(cy - Math.Cos(a) * radius - dot_img.GetHeight() / 2);
+  dots[i].SetOpacity(0.15);
+}
+
+frame = 0;
+fun refresh_callback() {
+  frame = frame + 1;
+  p = frame / 4;
+  k = p - Math.Int(p / N) * N;
+  for (i = 0; i < N; i++) {
+    d = k - i;
+    if (d < 0) d = d + N;
+    dots[i].SetOpacity(1.0 - (d / N) * 0.88);
+  }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# mensagens de texto do sistema nao aparecem
+fun message_callback(text) { }
+Plymouth.SetMessageFunction(message_callback);

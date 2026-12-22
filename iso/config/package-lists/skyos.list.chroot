@@ -25,6 +25,7 @@ intel-media-va-driver-non-free
 vainfo
 # --- sessão de jogo em tela cheia ---
 cage
+plymouth
 sway
 playerctl
 netcat-openbsd

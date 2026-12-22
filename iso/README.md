@@ -25,6 +25,10 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 | Ctrl+Alt+F1 | Volta para o SKYPRO |
 | Sair pelo menu do app | Desliga o PC |
 
+## Tela de inicialização
+
+O boot é silencioso (`quiet splash loglevel=3`) e mostra a tela do SKYPRO (Plymouth: arte, nome e indicador girando) no lugar das mensagens. O tema fica em `usr/share/plymouth/themes/skyos/`. O sistema instalado herda os mesmos parâmetros pelo `grubcfg.conf` do Calamares. Para ver as mensagens ao depurar, no menu de boot edite a linha do kernel e troque `quiet splash` por `nosplash`.
+
 ## Apps e janelas
 
 O SKYPRO roda no **sway** (um app por vez, em tela cheia, cada um na sua área de trabalho: 1 SKYPRO, 2 Navegador, 3 Spotify, 4 Instalador). **Minimizar** é voltar ao SKYPRO: o app continua aberto (o Spotify segue tocando e o Navegador mantém as abas). **Restaurar** é tocar no ícone do app no menu F1. O menu também tem o cartão **Spotify** com música/artista atuais e os botões anterior, play/pause e próxima. Se o sway não abrir, o sistema cai no Cage (sem janelas nem F1 global).

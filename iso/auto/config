@@ -23,5 +23,5 @@ lb config noauto \
 	--iso-application "SkyOS" \
 	--iso-publisher "SKYPRO; https://github.com/RoodleSM/SkyDesktop" \
 	--iso-volume "SKYOS" \
-	--bootappend-live "boot=live persistence persistence-label=persistence live-config.nocomponents=user-setup,sudo quiet username=sky hostname=skyos locales=pt_BR.UTF-8 timezone=America/Sao_Paulo keyboard-layouts=br" \
+	--bootappend-live "boot=live persistence persistence-label=persistence live-config.nocomponents=user-setup,sudo quiet splash loglevel=3 vt.global_cursor_default=0 systemd.show_status=false rd.udev.log_level=3 username=sky hostname=skyos locales=pt_BR.UTF-8 timezone=America/Sao_Paulo keyboard-layouts=br" \
 	"${@}"
