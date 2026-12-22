@@ -6,6 +6,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const https = require("node:https");
 const http = require("node:http");
+const net = require("node:net");
 const { execFile, spawn } = require("node:child_process");
 const WebSocket = require("ws");
 
@@ -22,7 +23,7 @@ const wssAllowed = (raw) => {
   try { const u = new URL(raw); return u.protocol === "wss:" && !!u.hostname && !u.username && !u.password && !u.hash; } catch { return false; }
 };
 
-// Modo kiosk (SkyOS): janela sempre em tela cheia dentro do Cage.
+// Modo kiosk (SkyOS): janela sempre em tela cheia dentro do compositor (sway).
 const KIOSK = process.env.SKYPRO_KIOSK === "1";
 let win = null;
 const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
@@ -215,12 +216,23 @@ const SYS_APPS = {
   installer: { bin: "skyos-installer", args: [] },
 };
 const sysChildren = new Map();
+// Áreas de trabalho do sway: 1 = SKYPRO, 2 = Navegador, 3 = Spotify, 4 = Instalador.
+// Minimizar = voltar para a 1; restaurar = ir para a área do app. O processo nunca é fechado.
+const APP_WS = { browser: 2, spotify: 3, installer: 4 };
+const sway = (args) => new Promise((res) => execFile("swaymsg", args, { timeout: 3000 }, (err) => res(!err)));
+const goWs = (n) => (process.platform === "linux" && KIOSK ? sway(["workspace", "number", String(n)]) : Promise.resolve(false));
+const alive = (key) => { const c = sysChildren.get(key); return !!c && c.exitCode === null; };
+const appState = (key, running) => send("gfn:event", { event: "appState", data: { name: key, running } });
+
 handle("gfn:appsAvailable", async () => {
   if (process.platform !== "linux" || !KIOSK) return { browser: false, installer: false };
   const has = (bin) => new Promise((res) => execFile("sh", ["-c", `command -v ${bin}`], (err) => res(!err)));
   const [browser, installer] = await Promise.all([has(SYS_APPS.browser.bin), has(SYS_APPS.installer.bin)]);
   return { browser, installer };
 });
+handle("gfn:appsState", () => ({ browser: alive("browser"), spotify: alive("spotify"), installer: alive("installer") }));
+handle("gfn:appsHome", () => goWs(1).then((ok) => ({ ok })));
+
 const hasBin = (bin) => new Promise((res) => execFile("sh", ["-c", `command -v ${bin}`], (err) => res(!err)));
 const flatpakHas = (id) => new Promise((res) => execFile("flatpak", ["info", "--user", id], (e1) => { if (!e1) return res(true); execFile("flatpak", ["info", id], (e2) => res(!e2)); }));
 /** Spotify: programa instalado na ISO (spotify-client) ou, se faltar, o Flatpak instalado pelo usuário. */
@@ -229,25 +241,28 @@ const spotifyCmd = async () => {
   if (await flatpakHas("com.spotify.Client")) return { bin: "flatpak", args: ["run", "com.spotify.Client"] };
   return null;
 };
-SYS_APPS["spotify-web"] = { bin: "skyos-browser", args: ["https://open.spotify.com"] };
 handle("gfn:launchApp", async (o) => {
   const name = String((o && o.name) || "");
-  let def = null;
+  let def = null, key = name;
   if (name === "spotify") {
     if (process.platform !== "linux") return { ok: false, err: "unavailable" };
-    def = await spotifyCmd();
-    if (!def) return { ok: false, err: "missing" };
+    if (!alive("spotify")) { def = await spotifyCmd(); if (!def) return { ok: false, err: "missing" }; }
+  } else if (name === "spotify-web") {
+    key = "browser"; def = { bin: "skyos-browser", args: ["https://open.spotify.com"] };
+    if (process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
   } else {
     def = Object.prototype.hasOwnProperty.call(SYS_APPS, name) ? SYS_APPS[name] : null;
     if (!def || process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
   }
-  const old = sysChildren.get(name);
-  if (old && old.exitCode === null) return { ok: true, already: true }; // já aberto: não abre outro
+  const ws = APP_WS[key];
+  if (alive(key)) { await goWs(ws); return { ok: true, already: true }; } // já aberto: só volta para ele, sem abrir outro
   try {
+    await goWs(ws); // a janela nova abre nesta área, em tela cheia
     const child = spawn(def.bin, def.args, { stdio: "ignore", detached: false, env: { ...process.env } });
-    sysChildren.set(name, child);
-    child.on("error", () => sysChildren.delete(name));
-    child.on("exit", () => { sysChildren.delete(name); send("gfn:event", { event: "appClosed", data: { name } }); });
+    sysChildren.set(key, child);
+    appState(key, true);
+    child.on("error", () => { sysChildren.delete(key); appState(key, false); void goWs(1); });
+    child.on("exit", () => { sysChildren.delete(key); appState(key, false); send("gfn:event", { event: "appClosed", data: { name: key } }); void goWs(1); });
     return { ok: true };
   } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
 });
@@ -260,6 +275,46 @@ handle("gfn:spotifyInstall", async () => {
   const ins = await run(["--user", "install", "-y", "--noninteractive", "flathub", "com.spotify.Client"], 25 * 60000);
   return { ok: ins.ok, err: ins.err };
 });
+
+// ---------------------------------------------------------------- Spotify: música atual e controles (MPRIS via playerctl)
+const pctl = (args, timeout = 3000) => new Promise((resolve) => {
+  execFile("playerctl", ["-p", "spotify", ...args], { timeout, env: { ...process.env, LC_ALL: "C" } }, (err, stdout, stderr) => resolve({
+    ok: !err, missing: !!(err && err.code === "ENOENT"), out: String(stdout || "").trim(), err: String(stderr || (err && err.message) || "").trim(),
+  }));
+});
+handle("gfn:mediaStatus", async () => {
+  if (process.platform !== "linux") return { available: false };
+  const r = await pctl(["metadata", "--format", "{{status}}|||{{artist}}|||{{title}}"]);
+  if (r.missing) return { available: false };
+  return { available: true, has: r.ok, out: r.out };
+});
+handle("gfn:mediaControl", async (o) => {
+  const a = String((o && o.action) || "");
+  if (!["previous", "next", "play-pause"].includes(a)) return { ok: false, err: "invalid" };
+  const r = await pctl([a]);
+  return { ok: r.ok, err: r.err };
+});
+
+// ---------------------------------------------------------------- Atalho global do menu (F1)
+// O sway captura o F1 com qualquer app na frente e roda `skyos-ctl menu`, que volta ao SKYPRO e avisa por este socket.
+const CTL_SOCK = path.join(process.env.XDG_RUNTIME_DIR || require("node:os").tmpdir(), "skypro.sock");
+function startCtlSocket() {
+  if (process.platform !== "linux" || !KIOSK) return;
+  try { fs.unlinkSync(CTL_SOCK); } catch { /* não existia */ }
+  const srv = net.createServer((c) => {
+    let buf = ""; c.setEncoding("utf8");
+    c.on("data", (d) => {
+      buf += d;
+      for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+        const cmd = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (cmd === "menu") { if (win && !win.isDestroyed()) win.focus(); send("gfn:event", { event: "menuKey", data: {} }); }
+      }
+    });
+    c.on("error", () => undefined);
+  });
+  srv.on("error", () => undefined);
+  srv.listen(CTL_SOCK, () => { try { fs.chmodSync(CTL_SOCK, 0o600); } catch { /* ignora */ } });
+}
 
 // ---------------------------------------------------------------- Bluetooth (BlueZ / bluetoothctl, só no Linux)
 const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i;
@@ -377,6 +432,7 @@ if (!lock) app.quit();
 else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
+    startCtlSocket();
     // Sem chaveiro (gnome-keyring/kwallet) no SkyOS: guarda o token no cofre local em vez de falhar.
     if (KIOSK && process.platform === "linux") { try { safeStorage.setUsePlainTextEncryption(true); } catch { /* versão sem a API */ } }
     // Só o necessário: mouse capturado, tela cheia e gamepad. Câmera/microfone/etc. negados.

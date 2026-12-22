@@ -18,9 +18,16 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 | Wi-Fi | Se não houver internet ao ligar, a tela **Conectar ao Wi-Fi** abre sozinha. Depois, use o botão Wi-Fi na barra lateral (ou na tela de login). Cabo de rede funciona sem configurar. |
 | Bluetooth | Botão **Bluetooth** na barra lateral (ou o ícone da barra de baixo): lista controles, teclados, mouses e fones, e pareia com um clique. Teclados que pedem um código mostram o código na tela. |
 | Conta | Aba **Conta**: entrar com a NVIDIA (código/QR), foto e nome do perfil. O app abre direto na Início, sem tela de login. |
+| F1 | Menu do SKYPRO, **em qualquer app** (SKYPRO, Navegador ou Spotify). O app que estava na frente fica minimizado, rodando. |
+| F2 | Minimiza o app atual e volta ao SKYPRO, sem abrir o menu |
+| Teclas de mídia | Play/Pause, Próxima e Anterior controlam o Spotify |
 | Ctrl+Alt+F2 | Plano B: conectar no Wi-Fi em modo texto (`nmtui`), caso a tela do app não abra. |
 | Ctrl+Alt+F1 | Volta para o SKYPRO |
 | Sair pelo menu do app | Desliga o PC |
+
+## Apps e janelas
+
+O SKYPRO roda no **sway** (um app por vez, em tela cheia, cada um na sua área de trabalho: 1 SKYPRO, 2 Navegador, 3 Spotify, 4 Instalador). **Minimizar** é voltar ao SKYPRO: o app continua aberto (o Spotify segue tocando e o Navegador mantém as abas). **Restaurar** é tocar no ícone do app no menu F1. O menu também tem o cartão **Spotify** com música/artista atuais e os botões anterior, play/pause e próxima. Se o sway não abrir, o sistema cai no Cage (sem janelas nem F1 global).
 
 ## Navegador e instalador
 

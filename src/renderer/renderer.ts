@@ -11,6 +11,7 @@ import { applyMotion, attachJelly, attachJellyScroll, closeDialog, isShown, plac
 import { DEFAULT_SETTINGS } from "../engine/types.js";
 import { IpcSignaling } from "./ipcSignaling.js";
 import { cleanError, progressText } from "./progress.js";
+import { parseNowPlaying, type NowPlaying } from "../core/media.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
 
@@ -965,6 +966,41 @@ function sessionLeft(): { active: boolean; ms: number } {
 }
 const fmtLeft = (ms: number) => { const t = Math.ceil(ms / 1000); const f = (n: number) => String(n).padStart(2, "0"); return `${f(Math.floor(t / 3600))}:${f(Math.floor((t % 3600) / 60))}:${f(t % 60)}`; };
 
+// ---- Spotify (música atual e controles) e apps abertos (Navegador/Spotify rodando em segundo plano) ----
+type Desk = { mediaStatus?(): Promise<{ available: boolean; has?: boolean; out?: string }>; mediaControl?(o: { action: string }): Promise<{ ok: boolean }>; launchApp?(o: { name: string }): Promise<{ ok: boolean; already?: boolean }>; appsState?(): Promise<Record<string, boolean>>; on?(ev: string, cb: (d: any) => void): () => void };
+const desk = () => (window as unknown as { gfnDesktop?: Desk }).gfnDesktop;
+const running = new Set<string>();
+let now: NowPlaying | null = null, nowAt = 0, musicCard: HTMLElement | null = null;
+async function pollMedia() {
+  nowAt = Date.now();
+  const d = desk();
+  if (!d?.mediaStatus) { now = null; return; }
+  try { const r = await d.mediaStatus(); now = r.available && r.has ? parseNowPlaying(r.out ?? "") : null; } catch { now = null; }
+}
+function paintMusic(c: HTMLElement | null) {
+  if (!c) return;
+  const can = !!desk()?.mediaStatus;
+  c.querySelector(".qm-trk")!.textContent = now?.title || (can ? "Nada tocando" : "Spotify indisponível");
+  c.querySelector(".qm-art2")!.textContent = now?.artist || (can ? "Abra o Spotify e toque uma música" : "");
+  const pp = c.querySelector<HTMLButtonElement>(".qm-mpp");
+  if (pp) { const playing = now?.status === "Playing"; pp.innerHTML = playing ? QM_ICONS.mpause : QM_ICONS.mplay; pp.title = pp.ariaLabel = playing ? "Pausar" : "Tocar"; }
+}
+async function mediaAct(action: "previous" | "next" | "play-pause") {
+  const d = desk();
+  if (!d?.mediaControl) { toast("Controle de música indisponível aqui."); return; }
+  const r = await d.mediaControl({ action }).catch(() => ({ ok: false }));
+  if (!r.ok) {
+    if (!now) { qm.close(); window.dispatchEvent(new CustomEvent("skypro:spotify", { cancelable: true })); return; } // Spotify fechado: abre
+    toast("Não consegui controlar o Spotify."); return;
+  }
+  setTimeout(() => void pollMedia().then(() => paintMusic(musicCard)), 350);
+}
+const openBrowser = () => {
+  const d = desk();
+  if (!d?.launchApp) { window.open("https://www.google.com", "_blank", "noopener"); return; }
+  void d.launchApp({ name: "browser" }).then((r) => { if (!r.ok) toast("Navegador indisponível aqui."); else if (r.already) toast("Voltando ao Navegador…"); }).catch(() => toast("Navegador indisponível aqui."));
+};
+
 function buildQm(): QmContent {
   const e = qmEl;
   const has = (id: string) => !!document.getElementById(id);
@@ -1020,10 +1056,18 @@ function buildQm(): QmContent {
       const t = e("span", "qm-ntxt"); t.append(e("b", "", "SKYPRO"), e("span", "", notes[0] ?? "Tudo em dia."), e("small", "", resume ? "Toque para encerrar a sessão" : "Agora mesmo"));
       row.append(logo, t); c.append(row);
     } },
-    { cls: "qm-friends", run: pg("acc"), fill(c) {
-      head(c, QM_ICONS.friends, "Amigos online");
-      c.append(e("span", "qm-big", "0"), e("span", "qm-avs"), e("span", "qm-psub qm-center", "Ver amigos"));
-    } },
+    { cls: "qm-music", tag: "div", fill(c) {
+      musicCard = c;
+      head(c, QM_ICONS.music, "Spotify");
+      c.append(e("span", "qm-big qm-trk"), e("span", "qm-psub qm-art2"));
+      const row = e("span", "qm-mrow");
+      const btn = (icon: string, label: string, act: "previous" | "next" | "play-pause", cls = "") => {
+        const b = e("button", `qm-mbtn ${cls}`); b.type = "button"; b.title = label; b.ariaLabel = label; b.innerHTML = icon;
+        b.addEventListener("click", () => void mediaAct(act)); return b;
+      };
+      row.append(btn(QM_ICONS.mprev, "Música anterior", "previous"), btn(QM_ICONS.mplay, "Tocar", "play-pause", "qm-mpp"), btn(QM_ICONS.mnext, "Próxima música", "next"));
+      c.append(row); paintMusic(c);
+    }, tick(c) { if (Date.now() - nowAt > 2000) void pollMedia().then(() => paintMusic(c)); else paintMusic(c); } },
     { cls: "qm-acc", run: has("btn-bt") ? click("btn-bt") : undefined, fill(c) {
       head(c, QM_ICONS.headset, "Acessórios");
       const art = e("span", "qm-art"); art.innerHTML = QM_ICONS.headset;
@@ -1038,14 +1082,15 @@ function buildQm(): QmContent {
   // Eventos tratados em src/desktop (volume, Spotify). Se ninguém tratar (ex.: navegador comum), usa o plano B.
   const ask = (ev: string, fallback: () => void) => () => { if (window.dispatchEvent(new CustomEvent(ev, { cancelable: true }))) fallback(); };
   const volume = mk("Volume", QM_ICONS.volume, ask("skypro:volume", () => { const v = $<HTMLVideoElement>("video"); v.muted = !v.muted; toast(v.muted ? "Som desligado." : "Som ligado."); }));
-  const music = mk("Spotify", QM_ICONS.music, ask("skypro:spotify", () => { window.open("https://open.spotify.com", "_blank", "noopener"); }));
+  const music = mk("Spotify", QM_ICONS.music, ask("skypro:spotify", () => { window.open("https://open.spotify.com", "_blank", "noopener"); }), { dot: running.has("spotify") ? "online" : undefined });
+  const browser = mk("Navegador", QM_ICONS.browser, openBrowser, { dot: running.has("browser") ? "online" : undefined });
   const items: QmItem[] = inGame ? [
     mk("Voltar ao jogo", QM_ICONS.home, () => $("video").focus(), { active: true }),
     mk("Minimizar jogo", QM_ICONS.minimize, ctl!.minimize),
     mk("Teclado", QM_ICONS.keyboard, ctl!.keyboard, { active: ctl!.keyboardOn() }),
     mk("Estatísticas", QM_ICONS.stats, ctl!.stats),
     mk("Ajustes do jogo", QM_ICONS.pad, ctl!.options, { dot: pads.length ? "online" : undefined }),
-    sys("btn-wifi", "Wi-Fi", QM_ICONS.wifi),
+    browser,
     music,
     volume,
     mk("Configurações", QM_ICONS.gear, click("btn-settings")),
@@ -1053,7 +1098,7 @@ function buildQm(): QmContent {
   ] : [
     mk("Início", QM_ICONS.home, pg("home"), { active: page === "home" }),
     mk("Biblioteca", QM_ICONS.apps, pg("lib"), { active: page === "lib" }),
-    mk("Notificações", QM_ICONS.bell, () => toast(notes[0] ?? "Nenhuma notificação."), { dot: notes.length ? "alert" : undefined }),
+    browser,
     sys("btn-wifi", "Wi-Fi", QM_ICONS.wifi),
     sys("btn-bt", "Bluetooth", QM_ICONS.bt),
     music,
@@ -1069,6 +1114,10 @@ const qm = createQuickMenu($("qm"), buildQm, {
   onOpen: () => { if (document.pointerLockElement) document.exitPointerLock(); },
   onClose: () => { if (streamCtl) $("video").focus(); },
 });
+// F1 global: o sway captura a tecla com qualquer app na frente e avisa o SKYPRO (electron/main.cjs → skyos-ctl).
+desk()?.on?.("menuKey", () => qm.toggle());
+desk()?.on?.("appState", (d: { name: string; running: boolean }) => { if (d.running) running.add(d.name); else running.delete(d.name); });
+void desk()?.appsState?.().then((st) => { for (const [k, v] of Object.entries(st ?? {})) if (v) running.add(k); }).catch(() => undefined);
 $("st-menu").addEventListener("click", () => qm.toggle());
 // Fora do jogo o botão Guide do controle abre o menu (dentro do jogo quem trata é o attachPads).
 let guideHeld = false;

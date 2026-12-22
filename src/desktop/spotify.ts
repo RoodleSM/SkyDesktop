@@ -15,7 +15,7 @@ function toast(text: string) {
 
 async function launch(): Promise<boolean> {
   const r = await bridge!.launchApp!({ name: "spotify" }).catch(() => ({ ok: false, err: "error" } as { ok: boolean; already?: boolean; err?: string }));
-  if (r.ok) { toast(r.already ? "O Spotify já está aberto." : "Abrindo o Spotify…"); return true; }
+  if (r.ok) { toast(r.already ? "Voltando ao Spotify…" : "Abrindo o Spotify…"); return true; }
   if (r.err === "missing") { showMissing(); return false; }
   toast("Não consegui abrir o Spotify.");
   return false;

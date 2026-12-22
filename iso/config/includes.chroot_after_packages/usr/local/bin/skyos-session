@@ -1,5 +1,5 @@
 #!/bin/sh
-# Roda dentro do Cage (compositor de tela cheia). Abre o SKYPRO e o reabre se ele travar.
+# Roda dentro do sway (ou do Cage, se o sway não abrir). Abre o SKYPRO e o reabre se ele travar.
 # Sair do app pelo menu (código 0) desliga o computador, como "Desligar" no SteamOS.
 export SKYPRO_KIOSK=1
 export XDG_SESSION_TYPE=wayland

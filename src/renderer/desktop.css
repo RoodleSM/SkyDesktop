@@ -453,3 +453,13 @@ dialog.wifi.busy .wf-card { cursor: progress; } .wf-card button:disabled, .wf-ca
 .vol-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; min-height: 0; padding: 0; }
 .vol-step { width: 48px; padding: 0; font-size: 22px; line-height: 1; }
 .vol-pct { width: 58px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Spotify no menu */
+.qm-card.qm-music { cursor: default; }
+.qm-card.qm-music:focus-within { border: 2px solid #ff4458; box-shadow: 0 0 2.4vh #e02033, inset 0 0 1.6vh #e0203366; z-index: 2; }
+.qm-trk, .qm-art2 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qm-trk { font-size: max(16px, 3vh); }
+.qm-mrow { display: flex; gap: 1.2vw; align-self: center; margin-top: auto; }
+.qm-mbtn { width: 7vh; height: 7vh; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: #ffffff14; border: 1px solid #ffffff22; color: #fff; transition: transform .16s, background .16s; }
+.qm-mbtn svg { width: 50%; height: 50%; }
+.qm-mbtn:hover, .qm-mbtn:focus-visible { background: var(--accent); outline: none; transform: scale(1.1); }

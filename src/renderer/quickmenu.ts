@@ -6,6 +6,8 @@
  */
 export interface QmPanel {
   cls: string;
+  /** "div": o cartão é um contêiner e cada <button> dentro dele vira um item navegável (ex.: controles de música). */
+  tag?: "button" | "div";
   /** Preenche o cartão (ícone, textos...). */
   fill(card: HTMLElement): void;
   /** Chamado a cada segundo com o menu aberto (ex.: temporizador). */
@@ -77,13 +79,23 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
     const cardsBox = el("div", "qm-cards");
     const cardRow: HTMLButtonElement[] = [];
     for (const p of panels) {
-      const card = el("button", `qm-card ${p.cls}`);
-      card.type = "button";
+      const isBox = p.tag === "div";
+      const card = isBox ? el("div", `qm-card ${p.cls}`) : el("button", `qm-card ${p.cls}`);
+      if (card instanceof HTMLButtonElement) card.type = "button";
       p.fill(card);
       if (p.tick) { const t = p.tick; t(card); ticks.push(() => t(card)); }
-      card.addEventListener("click", () => { if (p.run) { close(); p.run(); } });
-      card.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(card) }; });
-      cardsBox.append(card); cardRow.push(card);
+      if (isBox) {
+        for (const b of Array.from(card.querySelectorAll<HTMLButtonElement>("button"))) {
+          b.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(b) }; });
+          cardRow.push(b);
+        }
+      } else {
+        const btn = card as HTMLButtonElement;
+        btn.addEventListener("click", () => { if (p.run) { close(); p.run(); } });
+        btn.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(btn) }; });
+        cardRow.push(btn);
+      }
+      cardsBox.append(card);
     }
     const bar = el("div", "qm-bar");
     const itemRow: HTMLButtonElement[] = [];
@@ -194,6 +206,10 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
 }
 
 export const QM_ICONS = {
+  mprev: '<svg viewBox="0 0 24 24"><path d="M6 5v14M19 5.500v13L9 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  mnext: '<svg viewBox="0 0 24 24"><path d="M18 5v14M5 5.500v13L15 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  mplay: '<svg viewBox="0 0 24 24"><path d="M7 4.500v15L20 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  mpause: '<svg viewBox="0 0 24 24"><rect x="6" y="4.500" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.500" width="4" height="15" rx="1" fill="currentColor"/></svg>',
   apps: '<svg viewBox="0 0 24 24"><rect x="3" y="9" width="14" height="11" rx="2.200" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 6h14v11M10 3h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   bell: '<svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3.500h16L18 13V9a6 6 0 0 0-6-6z" fill="currentColor"/><path d="M9.500 19.500a2.600 2.600 0 0 0 5 0z" fill="currentColor"/></svg>',
   friends: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.200" fill="currentColor"/><circle cx="5.500" cy="10" r="2.400" fill="currentColor"/><circle cx="18.500" cy="10" r="2.400" fill="currentColor"/><path d="M6.500 20c.3-3.600 2.600-5.500 5.500-5.500s5.200 1.900 5.500 5.500zM1.500 18c.2-2.400 1.800-3.800 4-3.800.9 0 1.600.2 2.200.6-1.200 1-1.900 2.200-2.200 3.200zM22.500 18c-.2-2.400-1.800-3.800-4-3.800-.9 0-1.600.2-2.200.6 1.200 1 1.900 2.200 2.200 3.200z" fill="currentColor"/></svg>',
