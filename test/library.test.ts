@@ -202,3 +202,21 @@ test("capas: biblioteca usa imagens extras quando a arte vertical falta", () => 
   assert.equal(mapLibraryGame({ title: "X", images: { HERO_IMAGE: "https://img/hero.jpg" }, variants: [owned] })!.imageUrl, "https://img/hero.jpg");
   assert.equal(mapLibraryGame({ title: "X", images: { GAME_BOX_ART: "https://img/box.jpg", HERO_IMAGE: "https://img/hero.jpg" }, variants: [owned] })!.imageUrl, "https://img/box.jpg");
 });
+
+test("biblioteca: lê todas as páginas (mais de 500 jogos) sem repetir", async () => {
+  let n = 0;
+  const { lib, calls } = rig({
+    gql: (_q, v) => {
+      const page = Number(String(v.cursor || "C0").slice(1));
+      const items = Array.from({ length: 100 }, (_, i) => ({ title: `Jogo ${page * 100 + i}`, variants: [owned(String(page * 100 + i + 1), "STEAM")] }));
+      if (page === 3) items.push({ title: "Jogo 0", variants: [owned("1", "STEAM")] }); // repetido: não duplica
+      n++;
+      return { data: { apps: { items, pageInfo: { hasNextPage: page < 7, endCursor: `C${page + 1}` } } } };
+    },
+  });
+  const games = await lib.library();
+  assert.equal(games.length, 800);
+  assert.equal(new Set(games.map((g) => g.id)).size, 800);
+  assert.equal(n, 8);
+  assert.ok(calls.length > 8);
+});

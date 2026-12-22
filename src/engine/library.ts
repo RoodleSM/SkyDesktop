@@ -130,21 +130,30 @@ export class GfnLibrary {
   }
 
   // ---- biblioteca: jogos que a conta possui em alguma loja (status != NOT_OWNED)
-  async library(maxGames = 500): Promise<LibraryGame[]> {
+  // Sem limite prático (antes cortava em 500 jogos): lê todas as páginas que a NVIDIA devolver.
+  async library(maxGames = 20_000): Promise<LibraryGame[]> {
     const vpcId = await this.vpcId();
     const games: LibraryGame[] = [];
+    const seen = new Set<string>();
     let cursor = "";
-    for (let page = 0; page < 20 && games.length < maxGames; page++) {
-      const data = await this.gql(LIBRARY_QUERY, {
+    for (let page = 0; page < 250 && games.length < maxGames; page++) {
+      const variables = {
         vpcId, locale: "en_US", fetchCount: 100, cursor,
         sortString: "variants.gfn.library.lastPlayedDate:DESC,computedValues.libraryAddedDate:DESC,sortName:ASC",
         filters: { variants: { gfn: { library: { status: { notEquals: "NOT_OWNED" } } } } },
-      });
+      };
+      let data: any;
+      try { data = await this.gql(LIBRARY_QUERY, variables); }
+      catch (e) {
+        if ((e as EngineError).code === "auth_required") throw e;
+        data = await this.gql(LIBRARY_QUERY, variables); // uma falha passageira não pode deixar a lista pela metade
+      }
       const apps = data.apps;
       if (!Array.isArray(apps?.items)) throw bad("Biblioteca sem lista de jogos");
-      for (const item of apps.items) { const g = mapLibraryGame(item); if (g) games.push(g); }
-      if (!apps.pageInfo?.hasNextPage || !apps.pageInfo.endCursor) break;
-      cursor = String(apps.pageInfo.endCursor);
+      for (const item of apps.items) { const g = mapLibraryGame(item); if (g && !seen.has(g.id)) { seen.add(g.id); games.push(g); } }
+      const next = apps.pageInfo?.endCursor ? String(apps.pageInfo.endCursor) : "";
+      if (!apps.pageInfo?.hasNextPage || !next || next === cursor) break;
+      cursor = next;
     }
     return games.slice(0, maxGames);
   }

@@ -217,6 +217,8 @@ function tile(g: Game): HTMLElement {
 type LibMode = "catalog" | "mine";
 let libMode: LibMode = "catalog";
 let mineCache: Game[] | undefined;
+let mineAt = 0;
+const MINE_FRESH_MS = 120_000;
 let storeAll: Game[] | undefined;
 
 // ---------- loja ----------
@@ -351,11 +353,16 @@ async function renderMine() {
   $("results-back").hidden = true; $("results-title").textContent = "";
   $("library-status").textContent = "Carregando…";
   try {
-    mineCache ??= await api.library.list();
+    if (!mineCache) { mineCache = await api.library.list(); mineAt = Date.now(); }
+    else if (Date.now() - mineAt > MINE_FRESH_MS) {
+      // mostra o que já tem e confere a lista de novo (jogos recém-sincronizados aparecem sozinhos)
+      mineAt = Date.now();
+      void api.library.list().then((l) => { const grew = l.length !== mineCache?.length; mineCache = l; if (grew && libMode === "mine" && seq === searchSeq) void renderMine(); }).catch(() => undefined);
+    }
     if (seq !== searchSeq) return;
     const q = $<HTMLInputElement>("search").value.trim().toLowerCase();
     const games = mineCache.filter((g) => !q || `${g.title} ${g.store}`.toLowerCase().includes(q));
-    showResults(games, "", false);
+    showResults(games, q ? `${games.length} de ${mineCache.length} jogos` : `${mineCache.length} jogos na sua biblioteca`, false);
     if (!games.length) $("library-status").textContent = q ? "Nenhum jogo encontrado." : "Nenhum jogo na sua biblioteca ainda. Vincule suas lojas em Configurações → Sobre → Contas de jogos e sincronize.";
   } catch (e) {
     if (seq === searchSeq) { $("results").hidden = false; $("library-status").textContent = `Não foi possível carregar a biblioteca: ${cleanError(e)}`; }
@@ -493,7 +500,7 @@ async function renderHome() {
   };
   const cached = !!mineCache;
   if (mineCache) draw(mineCache); else { showHero(); $("sec-recent").hidden = box.hidden = false; box.replaceChildren(homeHint("Carregando a sua biblioteca…")); }
-  try { mineCache ??= await api.library.list(); if (!cached) draw(mineCache); }
+  try { if (!mineCache) { mineCache = await api.library.list(); mineAt = Date.now(); } if (!cached) draw(mineCache); }
   catch (e) { if (seq === homeSeq && !mineCache) box.replaceChildren(homeHint(`Não foi possível carregar a sua biblioteca: ${cleanError(e)}`, ["Tentar de novo", () => void renderHome()])); }
 }
 $("hero").addEventListener("click", () => setPage("store"));
