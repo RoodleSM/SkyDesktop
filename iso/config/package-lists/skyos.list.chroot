@@ -47,6 +47,11 @@ libspa-0.2-bluetooth
 fonts-noto-core
 fonts-noto-color-emoji
 fonts-dejavu-core
+# --- OBS Studio (transmissão/gravação; captura de tela pelo portal wlr + PipeWire) ---
+obs-studio
+xdg-desktop-portal
+xdg-desktop-portal-wlr
+slurp
 # --- Spotify (plano B de instalação) ---
 flatpak
 # --- navegador e instalador ---

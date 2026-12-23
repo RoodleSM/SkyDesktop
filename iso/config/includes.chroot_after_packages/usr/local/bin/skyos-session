@@ -1,6 +1,7 @@
 #!/bin/sh
 # Roda dentro do sway (ou do Cage, se o sway não abrir). Abre o SKYPRO e o reabre se ele travar.
 # Sair do app pelo menu (código 0) desliga o computador, como "Desligar" no SteamOS.
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-sway}"
 export SKYPRO_KIOSK=1
 export XDG_SESSION_TYPE=wayland
 export ELECTRON_OZONE_PLATFORM_HINT=wayland

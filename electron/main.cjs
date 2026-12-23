@@ -214,11 +214,12 @@ handle("gfn:audioOutput", async (o) => {
 const SYS_APPS = {
   browser: { bin: "skyos-browser", args: [] },
   installer: { bin: "skyos-installer", args: [] },
+  obs: { bin: "obs", args: ["--disable-shutdown-check"] }, // sem o aviso de "OBS fechou de forma inesperada"
 };
 const sysChildren = new Map();
 // Áreas de trabalho do sway: 1 = SKYPRO, 2 = Navegador, 3 = Spotify, 4 = Instalador.
 // Minimizar = voltar para a 1; restaurar = ir para a área do app. O processo nunca é fechado.
-const APP_WS = { browser: 2, spotify: 3, installer: 4 };
+const APP_WS = { browser: 2, spotify: 3, installer: 4, obs: 5 };
 const sway = (args) => new Promise((res) => execFile("swaymsg", args, { timeout: 3000 }, (err) => res(!err)));
 const goWs = (n) => (process.platform === "linux" && KIOSK ? sway(["workspace", "number", String(n)]) : Promise.resolve(false));
 const alive = (key) => { const c = sysChildren.get(key); return !!c && c.exitCode === null; };
@@ -230,7 +231,7 @@ handle("gfn:appsAvailable", async () => {
   const [browser, installer] = await Promise.all([has(SYS_APPS.browser.bin), has(SYS_APPS.installer.bin)]);
   return { browser, installer };
 });
-handle("gfn:appsState", () => ({ browser: alive("browser"), spotify: alive("spotify"), installer: alive("installer") }));
+handle("gfn:appsState", () => ({ browser: alive("browser"), spotify: alive("spotify"), installer: alive("installer"), obs: alive("obs") }));
 handle("gfn:appsHome", () => goWs(1).then((ok) => ({ ok })));
 
 const hasBin = (bin) => new Promise((res) => execFile("sh", ["-c", `command -v ${bin}`], (err) => res(!err)));

@@ -25,6 +25,10 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 | Ctrl+Alt+F1 | Volta para o SKYPRO |
 | Sair pelo menu do app | Desliga o PC |
 
+## OBS Studio
+
+Já vem instalado. O ícone de gravação no menu F1 abre (ou volta para) o OBS, na área de trabalho 5, e F2 minimiza sem fechar. A captura de tela usa o portal do sway (`xdg-desktop-portal-wlr`) com PipeWire: no OBS, adicione a fonte "Captura de tela (PipeWire)" e escolha a tela. Para transmitir no TikTok ou outro serviço, use a URL do servidor e a chave de transmissão que o próprio serviço fornece.
+
 ## Navegador com abas
 
 O Firefox abre com abas e barra de endereço (sem o modo quiosque), ocupando a tela toda. Ctrl+T abre aba, Ctrl+W fecha, Ctrl+Tab alterna. Páginas abertas por outros botões (Spotify Web, criar conta) entram como nova aba.

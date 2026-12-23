@@ -1013,11 +1013,12 @@ async function mediaAct(action: "previous" | "next" | "play-pause") {
   }
   setTimeout(() => void pollMedia().then(() => paintMusic(musicCard)), 350);
 }
-const openBrowser = () => {
+const openApp = (name: string, label: string, web?: string) => () => {
   const d = desk();
-  if (!d?.launchApp) { window.open("https://www.google.com", "_blank", "noopener"); return; }
-  void d.launchApp({ name: "browser" }).then((r) => { if (!r.ok) toast("Navegador indisponível aqui."); else if (r.already) toast("Voltando ao Navegador…"); }).catch(() => toast("Navegador indisponível aqui."));
+  if (!d?.launchApp) { if (web) window.open(web, "_blank", "noopener"); else toast(`${label} indisponível aqui.`); return; }
+  void d.launchApp({ name }).then((r) => { if (!r.ok) toast(`${label} indisponível aqui.`); else if (r.already) toast(`Voltando ao ${label}…`); }).catch(() => toast(`${label} indisponível aqui.`));
 };
+const openBrowser = openApp("browser", "Navegador", "https://www.google.com");
 
 function buildQm(): QmContent {
   const e = qmEl;
@@ -1102,6 +1103,7 @@ function buildQm(): QmContent {
   const volume = mk("Volume", QM_ICONS.volume, ask("skypro:volume", () => { const v = $<HTMLVideoElement>("video"); v.muted = !v.muted; toast(v.muted ? "Som desligado." : "Som ligado."); }));
   const music = mk("Spotify", QM_ICONS.music, ask("skypro:spotify", () => { window.open("https://open.spotify.com", "_blank", "noopener"); }), { dot: running.has("spotify") ? "online" : undefined });
   const browser = mk("Navegador", QM_ICONS.browser, openBrowser, { dot: running.has("browser") ? "online" : undefined });
+  const obs = mk("OBS Studio", QM_ICONS.rec, openApp("obs", "OBS Studio"), { dot: running.has("obs") ? "online" : undefined });
   const items: QmItem[] = inGame ? [
     mk("Voltar ao jogo", QM_ICONS.home, () => $("video").focus(), { active: true }),
     mk("Minimizar jogo", QM_ICONS.minimize, ctl!.minimize),
@@ -1110,6 +1112,7 @@ function buildQm(): QmContent {
     mk("Ajustes do jogo", QM_ICONS.pad, ctl!.options, { dot: pads.length ? "online" : undefined }),
     browser,
     music,
+    obs,
     volume,
     mk("Configurações", QM_ICONS.gear, click("btn-settings")),
     mk("Encerrar jogo", QM_ICONS.power, ctl!.end, { danger: true, confirm: "Toque de novo" }),
@@ -1120,6 +1123,7 @@ function buildQm(): QmContent {
     sys("btn-wifi", "Wi-Fi", QM_ICONS.wifi),
     sys("btn-bt", "Bluetooth", QM_ICONS.bt),
     music,
+    obs,
     volume,
     mk("Configurações", QM_ICONS.gear, click("btn-settings")),
     mk("Conta", QM_ICONS.user, pg("acc"), { active: page === "acc", avatar: { src: signedIn ? avatarSrc() : undefined, c1: signedIn ? avatarColor()[0] : "#3a363d", c2: signedIn ? avatarColor()[1] : "#1d1b20" }, dot: signedIn ? "online" : undefined }),

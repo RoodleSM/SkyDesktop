@@ -206,6 +206,7 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
 }
 
 export const QM_ICONS = {
+  rec: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.500" fill="currentColor"/></svg>',
   mprev: '<svg viewBox="0 0 24 24"><path d="M6 5v14M19 5.500v13L9 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   mnext: '<svg viewBox="0 0 24 24"><path d="M18 5v14M5 5.500v13L15 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   mplay: '<svg viewBox="0 0 24 24"><path d="M7 4.500v15L20 12z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
