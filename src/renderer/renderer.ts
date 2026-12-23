@@ -55,7 +55,7 @@ function toast(message: string, action?: [string, () => void]) {
 
 // ---------- conta e perfil ----------
 const AV_KEYS = { photo: "skypro.avatar", nick: "skypro.nick", color: "skypro.avatarColor" };
-const AV_COLORS: [string, string][] = [["#e02033", "#6b0f1a"], ["#7c3aed", "#2e1065"], ["#0ea5e9", "#0c4a6e"], ["#10b981", "#064e3b"], ["#f59e0b", "#78350f"], ["#ec4899", "#831843"]];
+const AV_COLORS: [string, string][] = [["#405882", "#20335a"], ["#405882", "#1e3157"], ["#0ea5e9", "#233457"], ["#10b981", "#064e3b"], ["#f59e0b", "#233964"], ["#405882", "#284173"]];
 let signedIn = false;
 let profile: AuthProfile | null = null;
 const kvGet = (k: string) => { try { return safeKV().getItem(k); } catch { return null; } };
@@ -66,7 +66,7 @@ const avatarColor = () => AV_COLORS[Math.min(AV_COLORS.length - 1, Math.max(0, N
 function paintAvatars() {
   const src = signedIn ? avatarSrc() : undefined;
   const initial = signedIn ? initialsOf(displayName()) : "?";
-  const [c1, c2] = signedIn ? avatarColor() : ["#3a363d", "#1d1b20"];
+  const [c1, c2] = signedIn ? avatarColor() : ["#213152", "#11192a"];
   document.querySelectorAll<HTMLElement>(".avatar").forEach((a) => {
     a.style.setProperty("--av1", c1); a.style.setProperty("--av2", c2);
     const img = a.querySelector("img"), b = a.querySelector("b");
@@ -233,9 +233,9 @@ let currentList: Game[] = [];
 const PAGE_N = 90;
 
 const CATS: { label: string; re: RegExp; icon: string }[] = [
-  { label: "Ação", re: /action|shooter|fighting|beat|ação|acao/i, icon: '<path d="M7 7h10c2.4 0 3.6 1.6 4.2 4.6l.6 3.4c.3 2-.7 3.4-2.4 3.4-1 0-1.8-.5-2.5-1.5L16 15.5H8l-.9 1.4c-.7 1-1.5 1.5-2.5 1.5-1.7 0-2.7-1.4-2.4-3.4l.6-3.4C3.4 8.6 4.6 7 7 7z" fill="currentColor"/><path d="M8.5 10v3M7 11.5h3" stroke="#14101a" stroke-width="1.4" stroke-linecap="round"/><circle cx="15.5" cy="10.8" r="1" fill="#14101a"/><circle cx="17.5" cy="12.5" r="1" fill="#14101a"/>' },
+  { label: "Ação", re: /action|shooter|fighting|beat|ação|acao/i, icon: '<path d="M7 7h10c2.4 0 3.6 1.6 4.2 4.6l.6 3.4c.3 2-.7 3.4-2.4 3.4-1 0-1.8-.5-2.5-1.5L16 15.5H8l-.9 1.4c-.7 1-1.5 1.5-2.5 1.5-1.7 0-2.7-1.4-2.4-3.4l.6-3.4C3.4 8.6 4.6 7 7 7z" fill="currentColor"/><path d="M8.5 10v3M7 11.5h3" stroke="#0c121e" stroke-width="1.4" stroke-linecap="round"/><circle cx="15.5" cy="10.8" r="1" fill="#0c121e"/><circle cx="17.5" cy="12.5" r="1" fill="#0c121e"/>' },
   { label: "RPG", re: /rpg|role/i, icon: '<path d="M5 19L19 5M14 5h5v5M5 5l14 14M5 10V5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' },
-  { label: "Corrida", re: /racing|driving|corrida/i, icon: '<path d="M4 15l1.600-5c.3-1 1.100-1.600 2.200-1.600h8.400c1.100 0 1.900.6 2.200 1.600L20 15v4h-3v-1.500H7V19H4z" fill="currentColor"/><circle cx="7.500" cy="14.500" r="1.200" fill="#14101a"/><circle cx="16.500" cy="14.500" r="1.200" fill="#14101a"/>' },
+  { label: "Corrida", re: /racing|driving|corrida/i, icon: '<path d="M4 15l1.600-5c.3-1 1.100-1.600 2.200-1.600h8.400c1.100 0 1.900.6 2.200 1.600L20 15v4h-3v-1.500H7V19H4z" fill="currentColor"/><circle cx="7.500" cy="14.500" r="1.200" fill="#0c121e"/><circle cx="16.500" cy="14.500" r="1.200" fill="#0c121e"/>' },
   { label: "Esporte", re: /sport|football|soccer|esporte/i, icon: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
   { label: "Multiplayer", re: /multiplayer|mmo|co-?op|battle royale|moba|online/i, icon: '<circle cx="9" cy="8" r="3.200" fill="currentColor"/><circle cx="17" cy="9" r="2.600" fill="currentColor" opacity=".8"/><path d="M3 20c.4-3.600 3-5.500 6-5.500s5.600 1.900 6 5.500zM15 14.800c3 0 5.400 1.700 5.800 5.200H17" fill="currentColor"/>' },
   { label: "Puzzle", re: /puzzle|quebra/i, icon: '<path d="M10 4a2 2 0 0 1 4 0v2h4v4h-2a2 2 0 0 0 0 4h2v4h-4v-2a2 2 0 0 0-4 0v2H6v-4h2a2 2 0 0 0 0-4H6V6h4z" fill="currentColor"/>' },
@@ -423,7 +423,7 @@ function rememberRecent(id: string, title: string | undefined, imageUrl: string 
   const list = [entry, ...loadRecents().filter((g) => g.id !== id)].slice(0, 12);
   try { safeKV().setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* sem armazenamento */ }
 }
-const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#fff"/><path d="M9.6 7.4v9.2l7.4-4.6z" fill="#111"/></svg>';
+const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#ffffff"/><path d="M9.6 7.4v9.2l7.4-4.6z" fill="#0a0f18"/></svg>';
 function pcard(g: Game, first: boolean, label: string): HTMLElement {
   const b = document.createElement("button");
   b.type = "button";
@@ -1126,7 +1126,7 @@ function buildQm(): QmContent {
     obs,
     volume,
     mk("Configurações", QM_ICONS.gear, click("btn-settings")),
-    mk("Conta", QM_ICONS.user, pg("acc"), { active: page === "acc", avatar: { src: signedIn ? avatarSrc() : undefined, c1: signedIn ? avatarColor()[0] : "#3a363d", c2: signedIn ? avatarColor()[1] : "#1d1b20" }, dot: signedIn ? "online" : undefined }),
+    mk("Conta", QM_ICONS.user, pg("acc"), { active: page === "acc", avatar: { src: signedIn ? avatarSrc() : undefined, c1: signedIn ? avatarColor()[0] : "#213152", c2: signedIn ? avatarColor()[1] : "#11192a" }, dot: signedIn ? "online" : undefined }),
     playing ? mk("Cancelar conexão", QM_ICONS.power, () => void api.session.cancel(), { danger: true }) : mk("Sair", QM_ICONS.power, () => api.exitApp(), { danger: true, confirm: "Toque de novo" }),
   ];
   return { bg: gImg, panels, items };

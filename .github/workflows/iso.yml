@@ -35,7 +35,7 @@ jobs:
           name: skypro-deb
           path: iso/config/packages.chroot
       - name: Permissões (o zip/Windows pode perder o bit de execução)
-        run: chmod +x iso/auto/config iso/config/hooks/live/*.chroot iso/config/includes.chroot_after_packages/usr/local/bin/*
+        run: chmod +x iso/auto/config iso/config/hooks/live/*.chroot iso/config/hooks/normal/*.binary iso/config/includes.chroot_after_packages/usr/local/bin/*
       - name: Construir a ISO (Debian 13 em container privilegiado)
         run: |
           docker run --rm --privileged -v "$PWD/iso:/build" -w /build debian:trixie bash -ec '

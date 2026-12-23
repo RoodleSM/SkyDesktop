@@ -424,7 +424,7 @@ handle("gfn:exit", () => app.quit());
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 720, minWidth: 800, minHeight: 500, backgroundColor: "#0b0d10", title: "SKYPRO", autoHideMenuBar: true, fullscreen: KIOSK,
+    width: 1280, height: 720, minWidth: 800, minHeight: 500, backgroundColor: "#080c13", title: "SKYPRO", autoHideMenuBar: true, fullscreen: KIOSK,
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: "no-user-gesture-required" },
   });
   win.removeMenu();
