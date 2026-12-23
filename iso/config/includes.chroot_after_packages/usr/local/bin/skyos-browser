@@ -1,6 +1,34 @@
 #!/bin/sh
-# Abre o Firefox por cima do SKYPRO (dentro do mesmo Cage). Fechou o Firefox, volta para o SKYPRO.
-# Perfil dentro da home do sky (fica salvo junto com o login quando há persistência/instalação).
+# Abre o Firefox com abas e barra de endereço (área 2 do sway, ocupando a tela toda). Fechou o Firefox, volta para o SKYPRO.
+# SEMPRE um Firefox só: se já houver um aberto, a página nova vai para ele (nova aba). Duas cópias
+# no mesmo perfil dão o erro "Firefox is already running, but is not responding".
 export MOZ_ENABLE_WAYLAND=1
 export MOZ_USE_XINPUT2=1
-exec firefox-esr --kiosk "${1:-https://www.google.com}"
+url="${1:-https://www.google.com}"
+ME="$(id -u)"
+P="$HOME/.skyos/nvidia-profile"
+running() { pgrep -u "$ME" -x 'firefox-esr|firefox' >/dev/null 2>&1; }
+
+start_new() {
+	case "$url" in
+		https://nvidia.com/*|https://*.nvidia.com/*|https://geforcenow.com/*|https://*.geforcenow.com/*)
+			# Páginas da NVIDIA (criar conta / plano grátis): idioma preferido en-US, para o site não trocar a
+			# versão que o usuário escolheu só pelo idioma do navegador. Perfil próprio. Não muda IP nem
+			# localização: se o site decidir pela localização, a decisão continua dele.
+			mkdir -p "$P"
+			rm -f "$P/lock" "$P/.parentlock" # sobra de um Firefox que foi fechado à força
+			printf '%s\n' 'user_pref("intl.accept_languages", "en-US, en");' > "$P/user.js"
+			exec firefox-esr --profile "$P" "$url"
+			;;
+	esac
+	exec firefox-esr "$url"
+}
+
+if running; then
+	[ -z "$1" ] && exit 0 # sem página para abrir: o Firefox que já existe continua como está
+	timeout 8 firefox-esr --new-tab "$url" && exit 0
+	# Não respondeu (travado): fecha e abre de novo, em vez de deixar o erro na tela.
+	pkill -u "$ME" -x 'firefox-esr|firefox'
+	sleep 1
+fi
+start_new

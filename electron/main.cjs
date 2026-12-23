@@ -91,7 +91,7 @@ handle("gfn:secureSet", (o) => {
 handle("gfn:secureRemove", (o) => { const v = readVault(); delete v[o.key]; writeVault(v); });
 
 // ---------------------------------------------------------------- Navegador e vínculo de contas
-const NVIDIA_OPEN = (raw) => { try { const u = new URL(raw); return u.protocol === "https:" && !u.username && !u.password && (u.hostname === "nvidia.com" || u.hostname.endsWith(".nvidia.com")); } catch { return false; } };
+const NVIDIA_OPEN = (raw) => { try { const u = new URL(raw); return u.protocol === "https:" && !u.username && !u.password && (u.hostname === "nvidia.com" || u.hostname.endsWith(".nvidia.com") || u.hostname === "geforcenow.com" || u.hostname.endsWith(".geforcenow.com")); } catch { return false; } };
 handle("gfn:openExternal", async (o) => { if (!NVIDIA_OPEN(o.url)) throw new Error("blocked url"); await shell.openExternal(o.url); });
 handle("gfn:openLoginPage", async (o) => {
   let u; try { u = new URL(o.url); } catch { throw new Error("blocked url"); }
@@ -253,9 +253,16 @@ handle("gfn:launchApp", async (o) => {
   } else {
     def = Object.prototype.hasOwnProperty.call(SYS_APPS, name) ? SYS_APPS[name] : null;
     if (!def || process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
+    if (name === "browser" && o.url) { // só abre páginas da NVIDIA / GeForce NOW (criar conta, ativar plano grátis)
+      if (!NVIDIA_OPEN(String(o.url))) return { ok: false, err: "blocked url" };
+      def = { bin: def.bin, args: [String(o.url)] };
+    }
   }
   const ws = APP_WS[key];
-  if (alive(key)) { await goWs(ws); return { ok: true, already: true }; } // já aberto: só volta para ele, sem abrir outro
+  if (alive(key)) {
+    if (name === "browser" && o.url) { try { spawn(def.bin, def.args, { stdio: "ignore", detached: true, env: { ...process.env } }).unref(); } catch { /* ignora */ } } // o Firefox aberto abre a página nova
+    await goWs(ws); return { ok: true, already: true };
+  } // já aberto: só volta para ele, sem abrir outro
   try {
     await goWs(ws); // a janela nova abre nesta área, em tela cheia
     const child = spawn(def.bin, def.args, { stdio: "ignore", detached: false, env: { ...process.env } });

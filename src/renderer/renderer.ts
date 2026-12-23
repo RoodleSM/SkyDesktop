@@ -11,6 +11,7 @@ import { applyMotion, attachJelly, attachJellyScroll, closeDialog, isShown, plac
 import { DEFAULT_SETTINGS } from "../engine/types.js";
 import { IpcSignaling } from "./ipcSignaling.js";
 import { cleanError, progressText } from "./progress.js";
+import { openSignupGuide } from "./signup.js";
 import { coverFallbacks, coverInitials, coverHue } from "../core/catalog.js";
 import { parseNowPlaying, type NowPlaying } from "../core/media.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
@@ -151,6 +152,7 @@ async function doLogin(resume = false) {
   } finally { $<HTMLButtonElement>("btn-login").disabled = false; }
 }
 $("btn-login").addEventListener("click", () => void doLogin());
+$("btn-signup").addEventListener("click", () => openSignupGuide((u) => api.openExternal(u)));
 $("btn-open-login").addEventListener("click", () => void api.openExternal(challengeUrl).catch(() => toast("Não há navegador neste aparelho: use o QR code ou o código.")));
 $("btn-copy-code").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("user-code").textContent ?? ""); toast("Código copiado."); } catch { toast("Não foi possível copiar; digite o código."); }

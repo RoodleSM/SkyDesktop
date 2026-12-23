@@ -25,6 +25,14 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 | Ctrl+Alt+F1 | Volta para o SKYPRO |
 | Sair pelo menu do app | Desliga o PC |
 
+## Navegador com abas
+
+O Firefox abre com abas e barra de endereço (sem o modo quiosque), ocupando a tela toda. Ctrl+T abre aba, Ctrl+W fecha, Ctrl+Tab alterna. Páginas abertas por outros botões (Spotify Web, criar conta) entram como nova aba.
+
+## Criar conta NVIDIA
+
+Na tela de login, "Sou novo" abre `nvidia.com/en-us/geforce-now/premium-memberships/` no Navegador. Se não houver outro Firefox aberto, páginas da NVIDIA abrem num perfil próprio (`~/.skyos/nvidia-profile`) com idioma preferido en-US. Isso só evita troca de versão por idioma do navegador; não muda IP nem localização. Há sempre um Firefox só: páginas novas vão para ele como nova aba (se estiver travado, ele é reiniciado).
+
 ## Tela de inicialização
 
 O boot é silencioso (`quiet splash loglevel=3`) e mostra a tela do SKYPRO (Plymouth: arte, nome e indicador girando) no lugar das mensagens. O tema fica em `usr/share/plymouth/themes/skyos/`. O sistema instalado herda os mesmos parâmetros pelo `grubcfg.conf` do Calamares. Para ver as mensagens ao depurar, no menu de boot edite a linha do kernel e troque `quiet splash` por `nosplash`.
