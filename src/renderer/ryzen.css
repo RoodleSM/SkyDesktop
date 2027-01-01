@@ -342,6 +342,32 @@ button.big { background: var(--accent); box-shadow: 0 10px 28px color-mix(in srg
 .rz-soc-comment-tx { min-width: 0; font-size: 14px; color: var(--ink); }
 .rz-soc-comment-tx small { color: var(--ink-soft); }
 .rz-soc-comment-tx p { margin: 2px 0 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* publicar post + comentar (parte 1 da comunidade completa) */
+.rz-soc-composer { background: var(--card); border: 1px solid var(--rim); border-radius: 18px;
+  padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 12px; }
+.rz-soc-composer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rz-soc-composer-who b { font-size: 16px; font-weight: 800; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rz-soc-composer-who small { font-size: 13px; color: var(--ink-soft); }
+.rz-soc-composer-text, .rz-soc-comment-text { width: 100%; box-sizing: border-box; resize: vertical;
+  background: #ffffff08; border: 1px solid var(--rim); border-radius: 14px; padding: 13px 15px;
+  color: var(--ink); font: inherit; font-size: 15.5px; line-height: 1.5; outline: 0;
+  transition: border-color .15s, box-shadow .15s; }
+.rz-soc-composer-text::placeholder, .rz-soc-comment-text::placeholder { color: var(--ink-soft); }
+.rz-soc-composer-text:focus-visible, .rz-soc-comment-text:focus-visible {
+  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
+.rz-soc-composer-text:disabled, .rz-soc-comment-text:disabled { opacity: .55; }
+.rz-soc-composer-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.rz-soc-composer-preview .rz-soc-img { margin-top: 0; }
+.rz-soc-composer-foot { display: flex; align-items: center; gap: 10px; }
+.rz-soc-composer-foot .rz-soc-counter { margin-left: auto; }
+.rz-soc-photo-btn { border: 1px solid var(--rim); color: var(--ink); }
+.rz-soc-photo-btn:disabled { opacity: .5; cursor: wait; }
+.rz-soc-counter { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+.rz-soc-err { margin: 0; font-size: 13.5px; line-height: 1.5; color: #ff8a8a; }
+.rz-soc-comment-list { display: flex; flex-direction: column; gap: 12px; }
+.rz-soc-comment-composer { display: flex; flex-direction: column; gap: 9px; padding-top: 2px; }
+.rz-soc-comment-text { font-size: 14.5px; padding: 11px 13px; }
 .rz-soc-side { background: var(--card); border: 1px solid var(--rim); border-radius: 18px; padding: 18px; }
 .rz-soc-side-t { margin: 0 0 8px; font-size: 17px; font-weight: 800; color: var(--ink); }
 .rz-soc-person { display: flex; align-items: center; gap: 13px; padding: 10px 8px; border-radius: 14px; }

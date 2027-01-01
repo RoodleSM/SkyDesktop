@@ -1,5 +1,7 @@
 // =====================================================================
-// Comunidade / Amigos (parte 2) — Firebase do app mobile (Lunar-ui).
+// Comunidade / Amigos — Firebase do app mobile (Lunar-ui).
+// Parte 1 da comunidade completa: publicar post (texto e foto) e comentar,
+// além do feed/perfis/amigos que já existiam.
 //
 // Como o mobile acessa (lib/session.dart + firestore.rules do Lunar-ui):
 //   * Projeto "ryzen-app-9647a", login ANÔNIMO (signInAnonymously).
@@ -19,19 +21,18 @@
 //     do uid do celular e não vêm junto até existir vínculo de contas
 //     (ex.: vincular email/senha nos dois aparelhos ou código de pareamento).
 //
-// FALTA UM PASSO (configuração, não código): preencher a chave pública
-// abaixo com a apiKey do app WEB do projeto ryzen-app-9647a
-// (console do Firebase → Configurações do projeto → Seus apps →
-// Adicionar app → Web). É chave pública de cliente, igual à que já vai
-// no APK (lib/session.dart do Lunar-ui); quem protege os dados são as
-// regras do Firestore. Não reusar a chave Android sem conferir: ela pode
-// estar restrita ao app Android (pacote/SHA) e o REST do PC seria barrado.
-// Enquanto estiver vazia, a tela mostra o estado honesto de configuração
-// pendente — nenhum post/amigo inventado.
+// A apiKey abaixo é a MESMA chave pública de cliente do app Android
+// (lib/session.dart do Lunar-ui, já vai dentro do APK). Ela foi testada
+// no REST do desktop (securetoken + identitytoolkit com token inválido
+// responderam erro de token, não de chave bloqueada), então não está
+// restrita ao pacote/SHA do Android. Quem protege os dados são as regras
+// do Firestore, não a chave. Ideal futuro: criar um app Web próprio no
+// projeto e trocar por uma chave só do desktop, para poder restringir
+// cada uma ao seu app.
 // =====================================================================
 
 const FIREBASE_PROJECT = "ryzen-app-9647a";
-const FIREBASE_API_KEY = ""; // <-- apiKey pública do app Web (ver cabeçalho)
+const FIREBASE_API_KEY = "AIzaSyD9k3gmjAbkt1oy7Se1WfC3LyBt5pYIhqs"; // chave pública de cliente, a mesma do app Android (ver cabeçalho)
 
 const FS_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
 const VAULT_KEY = "ryzen.social.v1";
@@ -110,13 +111,13 @@ async function httpJson(url: string, method: string, body?: unknown, form?: stri
   if (res.status >= 200 && res.status < 300) return data;
   const msg = String(data?.error?.message ?? data?.error?.status ?? "");
   if (/API_KEY|API key/i.test(msg))
-    throw new SocialError("config", "A chave pública do Firebase foi recusada (inválida ou restrita a outro app). Confira a apiKey do app Web do projeto.");
+    throw new SocialError("config", "A chave pública do Firebase foi recusada (inválida ou restrita a outro app). Confira a apiKey do projeto.");
   if (/OPERATION_NOT_ALLOWED|ADMIN_ONLY_OPERATION/i.test(msg))
     throw new SocialError("config", "O login anônimo está desligado no Firebase. Ligue em Authentication → Sign-in method → Anonymous.");
   if (res.status === 401 || /UNAUTHENTICATED/i.test(msg))
     throw new SocialError("auth", "A sessão da comunidade expirou. Tente de novo.");
   if (res.status === 403 || /PERMISSION_DENIED/i.test(msg))
-    throw new SocialError("permission", "O Firebase recusou a leitura (permissão). As regras do Firestore podem ter mudado.");
+    throw new SocialError("permission", "O Firebase recusou a operação (permissão). As regras do Firestore podem ter mudado.");
   throw new SocialError("other", `O Firebase respondeu com erro (${res.status}). Tente de novo em instantes.`);
 }
 
@@ -169,7 +170,8 @@ async function ensureAuth(): Promise<string> {
 // ---------- leitura/escrita no Firestore (REST) ----------
 async function runQuery(collection: string, opts: {
   whereField?: string; whereOp?: string; whereValue?: string;
-  orderField?: string; limit?: number; parent?: string;
+  orderField?: string; orderDir?: "ASCENDING" | "DESCENDING";
+  limit?: number; parent?: string;
 } = {}): Promise<Doc[]> {
   const structuredQuery: Record<string, unknown> = {
     from: [{ collectionId: collection }],
@@ -185,7 +187,7 @@ async function runQuery(collection: string, opts: {
     };
   }
   if (opts.orderField) {
-    structuredQuery.orderBy = [{ field: { fieldPath: opts.orderField }, direction: "DESCENDING" }];
+    structuredQuery.orderBy = [{ field: { fieldPath: opts.orderField }, direction: opts.orderDir ?? "DESCENDING" }];
   }
   const url = opts.parent ? `${FS_BASE}/${opts.parent}:runQuery` : `${FS_BASE}:runQuery`;
   const rows = await httpJson(url, "POST", { structuredQuery });
@@ -209,6 +211,68 @@ async function patchDoc(path: string, fields: Record<string, FsValue>, mask: str
   await httpJson(`${FS_BASE}/${path}?${qs}`, "PATCH", { fields });
 }
 const strArr = (xs: string[]): FsValue => ({ arrayValue: { values: xs.map((x) => ({ stringValue: x })) } });
+
+const FS_DOC_PREFIX = `projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
+
+/** ID aleatório seguro (20 chars, como o ID automático do Firestore). */
+function randomDocId(): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const out: string[] = [];
+  while (out.length < 20) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    for (const byte of bytes) {
+      if (byte >= 248) continue; // 248 = 62*4: sem viés de módulo
+      out.push(alphabet[byte % alphabet.length]);
+      if (out.length === 20) break;
+    }
+  }
+  return out.join("");
+}
+
+/**
+ * Cria um documento novo com `at` = hora do SERVIDOR (REQUEST_TIME no
+ * :commit), o equivalente REST do serverTimestamp() do mobile. Sem
+ * updateMask: documento inteiro e novo (currentDocument.exists=false,
+ * colisão de ID vira erro em vez de sobrescrever post de alguém).
+ * Devolve o Doc já com o timestamp que o servidor gravou.
+ */
+async function createDoc(path: string, fields: Record<string, FsValue>): Promise<Doc> {
+  const res = await httpJson(`${FS_BASE}:commit`, "POST", {
+    writes: [{
+      update: { name: `${FS_DOC_PREFIX}/${path}`, fields },
+      updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }],
+      currentDocument: { exists: false },
+    }],
+  });
+  const ts = res?.writeResults?.[0]?.transformResults?.[0]?.timestampValue;
+  return {
+    id: path.split("/").pop() ?? "",
+    f: { ...fields, at: { timestampValue: typeof ts === "string" && ts ? ts : new Date().toISOString() } },
+  };
+}
+
+/**
+ * Curtir/descurtir sem corrida: appendMissingElements/removeAllFromArray
+ * mexem só no meu uid dentro de `likes`, no servidor. O PATCH da lista
+ * inteira apagava curtida de quem curtiu ao mesmo tempo.
+ */
+async function toggleLike(postId: string, uid: string, liked: boolean): Promise<void> {
+  await httpJson(`${FS_BASE}:commit`, "POST", {
+    writes: [{
+      transform: {
+        document: `${FS_DOC_PREFIX}/posts/${postId}`,
+        fieldTransforms: [{
+          fieldPath: "likes",
+          ...(liked
+            ? { removeAllFromArray: { values: [{ stringValue: uid }] } }
+            : { appendMissingElements: { values: [{ stringValue: uid }] } }),
+        }],
+      },
+      currentDocument: { exists: true },
+    }],
+  });
+}
 
 // ---------- dados da tela ----------
 interface Bundle {
@@ -401,6 +465,156 @@ function searchRow(placeholder: string, onInput: (q: string) => void): HTMLEleme
   return label;
 }
 
+// ---------- publicar: composer do feed + foto ----------
+/** Nome que vai no post/comentário: o nome social atual (o mesmo que
+ *  loadBundle publica em users/{uid}), nunca um nome inventado. */
+const authorName = (opts: SocialOpts, b: Bundle): string =>
+  opts.displayName.trim().slice(0, 60) || userName(b, b.me);
+
+/**
+ * Foto do post igual ao mobile: lado maior até 1024px, JPEG ~0.6 e
+ * base64 até 700 mil chars (o teto das regras). Se ainda passar, baixa
+ * a qualidade e depois o tamanho até caber — sem estourar a regra.
+ */
+async function fileToPostImage(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("Escolha um arquivo de imagem.");
+  let bmp: ImageBitmap;
+  try { bmp = await createImageBitmap(file); }
+  catch { throw new Error("Não foi possível abrir essa imagem. Tente outra foto."); }
+  try {
+    let scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    for (let round = 0; round < 6; round++) {
+      const w = Math.max(1, Math.round(bmp.width * scale));
+      const h = Math.max(1, Math.round(bmp.height * scale));
+      const canvas = el("canvas"); canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Não foi possível preparar a foto neste aparelho.");
+      ctx.fillStyle = "#ffffff"; // JPEG não tem transparência: fundo branco, não preto
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(bmp, 0, 0, w, h);
+      for (const quality of [0.6, 0.5, 0.4, 0.32, 0.25]) {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (!blob) continue;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000)
+          bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        const b64 = btoa(bin);
+        if (b64.length <= 700_000) return b64;
+      }
+      scale *= 0.75; // ainda grande: encolhe e tenta de novo
+    }
+    throw new Error("Essa foto ficou grande demais para o post. Tente uma imagem menor.");
+  } finally { bmp.close(); }
+}
+
+function postComposer(opts: SocialOpts, b: Bundle, feed: HTMLElement, mine: number): HTMLElement {
+  const box = el("section", "rz-soc-composer");
+  const head = el("div", "rz-soc-post-head");
+  const myName = authorName(opts, b);
+  const who = el("div", "rz-soc-composer-who");
+  who.append(el("b", "", myName), el("small", "", "Publicar na comunidade"));
+  head.append(avatarBtn(b, b.me, myName, () => {
+    openProfile = b.me; void renderSocialPage("community", opts);
+  }), who);
+
+  const text = el("textarea", "rz-soc-composer-text");
+  text.maxLength = 500; text.rows = 3;
+  text.placeholder = "O que você quer compartilhar com a comunidade?";
+  text.setAttribute("aria-label", "Texto do post");
+
+  const preview = el("div", "rz-soc-composer-preview");
+  preview.hidden = true;
+  const previewImg = el("img", "rz-soc-img"); previewImg.alt = "Foto escolhida para o post";
+  const removePhoto = el("button", "rz-soc-mini rz-soc-focus", "Remover foto");
+  removePhoto.type = "button";
+  preview.append(previewImg, removePhoto);
+
+  const err = el("p", "rz-soc-err"); err.hidden = true; err.setAttribute("role", "alert");
+
+  const foot = el("div", "rz-soc-composer-foot");
+  const photoBtn = el("button", "rz-soc-act rz-soc-photo-btn rz-soc-focus", "🖼 Foto");
+  photoBtn.type = "button";
+  const file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true;
+  file.setAttribute("aria-label", "Escolher foto do post");
+  const counter = el("span", "rz-soc-counter", "0/500");
+  const publish = el("button", "rz-soc-mini rz-soc-focus", "Publicar");
+  publish.type = "button";
+
+  let imgB64 = "";
+  let sending = false;
+  const refresh = () => {
+    counter.textContent = `${text.value.length}/500`;
+    publish.disabled = sending || (!text.value.trim() && !imgB64);
+    photoBtn.disabled = sending;
+    removePhoto.disabled = sending;
+    text.disabled = sending;
+  };
+  const showErr = (msg: string) => { err.textContent = msg; err.hidden = !msg; };
+
+  text.addEventListener("input", refresh);
+  photoBtn.addEventListener("click", () => file.click());
+  removePhoto.addEventListener("click", () => {
+    imgB64 = ""; file.value = ""; preview.hidden = true; previewImg.removeAttribute("src");
+    refresh();
+  });
+  file.addEventListener("change", async () => {
+    const chosen = file.files?.[0];
+    file.value = "";
+    if (!chosen) return;
+    showErr("");
+    photoBtn.disabled = true; photoBtn.textContent = "Preparando foto…";
+    try {
+      imgB64 = await fileToPostImage(chosen);
+      previewImg.src = `data:image/jpeg;base64,${imgB64}`;
+      preview.hidden = false;
+    } catch (e) {
+      showErr(e instanceof Error ? e.message : "Não foi possível usar essa foto.");
+    } finally {
+      photoBtn.textContent = "🖼 Foto";
+      refresh();
+    }
+  });
+
+  publish.addEventListener("click", async () => {
+    const body = text.value.trim().slice(0, 500);
+    if (sending || (!body && !imgB64)) return;
+    sending = true; showErr("");
+    publish.textContent = "Publicando…";
+    refresh();
+    try {
+      const uid = await ensureAuth(); // renova o token se o composer ficou aberto
+      if (uid !== b.me) b.me = uid;
+      const fields: Record<string, FsValue> = {
+        uid: { stringValue: uid },
+        name: { stringValue: authorName(opts, b) },
+        text: { stringValue: body },
+        likes: strArr([]),
+      };
+      if (imgB64) fields.img = { stringValue: imgB64 };
+      const doc = await createDoc(`posts/${randomDocId()}`, fields);
+      b.posts.unshift(doc);
+      text.value = ""; imgB64 = ""; preview.hidden = true; previewImg.removeAttribute("src");
+      // Entra no topo do feed na hora, sem recarregar a tela inteira.
+      feed.querySelector(".rz-soc-state")?.remove();
+      feed.prepend(postCard(opts, b, doc, mine));
+      opts.toast("Post publicado na comunidade.");
+    } catch (e) {
+      // Texto e foto ficam no composer para tentar de novo.
+      showErr(e instanceof SocialError ? e.message : "Não foi possível publicar. Tente de novo.");
+    } finally {
+      sending = false;
+      publish.textContent = "Publicar";
+      refresh();
+    }
+  });
+
+  foot.append(photoBtn, file, counter, publish);
+  box.append(head, text, preview, err, foot);
+  refresh();
+  return box;
+}
+
 // ---------- Comunidade: feed ----------
 function renderFeed(opts: SocialOpts, b: Bundle, mine: number): void {
   const body = $("social-body");
@@ -420,7 +634,7 @@ function renderFeed(opts: SocialOpts, b: Bundle, mine: number): void {
     tabs.append(t);
   }
   const feed = el("div", "rz-soc-feed");
-  main.append(identityNote(b), tabs,
+  main.append(identityNote(b), postComposer(opts, b, feed, mine), tabs,
     searchRow("Buscar posts ou pessoas…", () => paintFeed(opts, b, feed, mine)), feed);
   paintFeed(opts, b, feed, mine);
 
@@ -461,6 +675,19 @@ function paintFeed(opts: SocialOpts, b: Bundle, feed: HTMLElement, mine: number)
   for (const p of posts) feed.append(postCard(opts, b, p, mine));
 }
 
+function commentRow(opts: SocialOpts, b: Bundle, c: Doc): HTMLElement {
+  const row = el("div", "rz-soc-comment");
+  const cName = userName(b, sVal(c, "uid"), sVal(c, "name") || "Jogador");
+  row.append(avatarBtn(b, sVal(c, "uid"), cName, () => {
+    openProfile = sVal(c, "uid"); void renderSocialPage("community", opts);
+  }));
+  const tx = el("div", "rz-soc-comment-tx");
+  tx.append(el("b", "", cName), el("small", "", ` · ${ago(tVal(c, "at"))}`),
+    el("p", "", sVal(c, "text")));
+  row.append(tx);
+  return row;
+}
+
 function postCard(opts: SocialOpts, b: Bundle, p: Doc, mine: number): HTMLElement {
   const author = sVal(p, "uid");
   const name = userName(b, author, sVal(p, "name") || "Jogador");
@@ -493,8 +720,14 @@ function postCard(opts: SocialOpts, b: Bundle, p: Doc, mine: number): HTMLElemen
   likeBtn.addEventListener("click", async () => {
     likeBtn.disabled = true;
     try {
-      const next = liked ? likes.filter((u) => u !== b.me) : [...likes, b.me];
-      await patchDoc(`posts/${p.id}`, { likes: strArr(next) }, ["likes"]);
+      const uid = await ensureAuth();
+      await toggleLike(p.id, uid, liked);
+      // Contagem real depois da escrita (outra pessoa pode ter curtido junto).
+      let next = liked ? likes.filter((u) => u !== uid) : [...likes, uid];
+      try {
+        const fresh = await getDoc(`posts/${p.id}`, ["likes"]);
+        if (fresh) next = aVal(fresh, "likes");
+      } catch { /* fica a contagem local */ }
       p.f.likes = strArr(next);
       if (mine === seq) card.replaceWith(postCard(opts, b, p, mine));
     } catch (e) {
@@ -502,37 +735,95 @@ function postCard(opts: SocialOpts, b: Bundle, p: Doc, mine: number): HTMLElemen
       likeBtn.disabled = false;
     }
   });
+
+  // Comentários: ordem cronológica crescente (igual ao mobile), com
+  // composer no fim da caixa. O rascunho sobrevive a fechar/abrir.
   const commentsBox = el("div", "rz-soc-comments");
   commentsBox.hidden = true;
   const comBtn = el("button", "rz-soc-act rz-soc-focus", "💬 Comentários");
   comBtn.type = "button";
+  let draft = "";
+  let sendingComment = false;
+
+  const commentComposer = (list: HTMLElement, empty: HTMLElement | null): HTMLElement => {
+    const wrap = el("div", "rz-soc-comment-composer");
+    const input = el("textarea", "rz-soc-comment-text");
+    input.maxLength = 500; input.rows = 2; input.value = draft;
+    input.placeholder = "Escrever um comentário…";
+    input.setAttribute("aria-label", "Texto do comentário");
+    const err = el("p", "rz-soc-err"); err.hidden = true; err.setAttribute("role", "alert");
+    const foot = el("div", "rz-soc-composer-foot");
+    const counter = el("span", "rz-soc-counter", `${draft.length}/500`);
+    const send = el("button", "rz-soc-mini rz-soc-focus", "Enviar");
+    send.type = "button";
+    const refresh = () => {
+      counter.textContent = `${input.value.length}/500`;
+      send.disabled = sendingComment || !input.value.trim();
+      input.disabled = sendingComment;
+    };
+    input.addEventListener("input", () => { draft = input.value; refresh(); });
+    const submit = async () => {
+      const body = input.value.trim().slice(0, 500);
+      if (sendingComment || !body) return;
+      sendingComment = true; err.hidden = true;
+      send.textContent = "Enviando…";
+      refresh();
+      try {
+        const uid = await ensureAuth();
+        if (uid !== b.me) b.me = uid;
+        const doc = await createDoc(`posts/${p.id}/comments/${randomDocId()}`, {
+          uid: { stringValue: uid },
+          name: { stringValue: authorName(opts, b) },
+          text: { stringValue: body },
+        });
+        empty?.remove();
+        list.append(commentRow(opts, b, doc)); // fim da lista: ordem crescente
+        const shown = list.querySelectorAll(".rz-soc-comment").length;
+        comBtn.textContent = `💬 ${shown}`;
+        draft = ""; input.value = "";
+      } catch (e) {
+        err.textContent = e instanceof SocialError ? e.message
+          : "Não foi possível comentar. Tente de novo.";
+        err.hidden = false;
+      } finally {
+        sendingComment = false;
+        send.textContent = "Enviar";
+        refresh();
+      }
+    };
+    send.addEventListener("click", () => void submit());
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); void submit(); }
+    });
+    foot.append(counter, send);
+    wrap.append(input, err, foot);
+    refresh();
+    return wrap;
+  };
+
   comBtn.addEventListener("click", async () => {
     if (!commentsBox.hidden) { commentsBox.hidden = true; return; }
     commentsBox.hidden = false;
     commentsBox.replaceChildren(el("p", "rz-soc-empty", "Carregando comentários…"));
+    const list = el("div", "rz-soc-comment-list");
+    let empty: HTMLElement | null = null;
     try {
       const comments = await runQuery("comments", {
-        parent: `posts/${p.id}`, orderField: "at", limit: 50,
+        parent: `posts/${p.id}`, orderField: "at", orderDir: "ASCENDING", limit: 100,
       });
-      commentsBox.replaceChildren();
       comBtn.textContent = `💬 ${comments.length}`;
-      if (!comments.length) commentsBox.append(el("p", "rz-soc-empty", "Nenhum comentário ainda."));
-      for (const c of comments) {
-        const row = el("div", "rz-soc-comment");
-        const cName = userName(b, sVal(c, "uid"), sVal(c, "name") || "Jogador");
-        row.append(avatarBtn(b, sVal(c, "uid"), cName, () => {
-          openProfile = sVal(c, "uid"); void renderSocialPage("community", opts);
-        }));
-        const tx = el("div", "rz-soc-comment-tx");
-        tx.append(el("b", "", cName), el("small", "", ` · ${ago(tVal(c, "at"))}`),
-          el("p", "", sVal(c, "text")));
-        row.append(tx);
-        commentsBox.append(row);
+      if (!comments.length) {
+        empty = el("p", "rz-soc-empty", "Nenhum comentário ainda. Seja o primeiro.");
+        list.append(empty);
       }
+      for (const c of comments) list.append(commentRow(opts, b, c));
     } catch (e) {
-      commentsBox.replaceChildren(el("p", "rz-soc-empty",
-        e instanceof SocialError ? e.message : "Não foi possível carregar os comentários."));
+      empty = el("p", "rz-soc-empty",
+        e instanceof SocialError ? e.message : "Não foi possível carregar os comentários.");
+      list.append(empty);
     }
+    if (commentsBox.hidden) return; // fechou enquanto carregava
+    commentsBox.replaceChildren(list, commentComposer(list, empty));
   });
   actions.append(likeBtn, comBtn);
   card.append(actions, commentsBox);
