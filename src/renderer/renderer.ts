@@ -15,7 +15,7 @@ import { openSignupGuide } from "./signup.js";
 import { coverFallbacks, coverInitials, coverHue } from "../core/catalog.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
-import { renderSocialPage, socialConfigured } from "./social.js";
+import { renderSocialPage, socialConfigured, startSocialPresence } from "./social.js";
 
 const api: MobileApi = window.gfn;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -554,6 +554,9 @@ $("nav-acc").addEventListener("click", () => setPage("acc"));
 $("nav-community").addEventListener("click", () => setPage("community"));
 $("nav-friends").addEventListener("click", () => setPage("friends"));
 $("nav-support").addEventListener("click", () => toast("Suporte do RYZEN: em breve no PC, igual ao app."));
+// Presença da comunidade (seen a cada 2 min) enquanto o app estiver aberto;
+// só age depois que a conta social existe (primeira visita a Comunidade/Amigos).
+startSocialPresence();
 $("rz-search").addEventListener("click", () => { setPage("store"); $<HTMLInputElement>("search").focus(); });
 $("rz-friends").addEventListener("click", () => setPage("friends"));
 $("rz-notif").addEventListener("click", () => toast("Nenhuma notificação nova."));

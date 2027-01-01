@@ -1,7 +1,9 @@
 // =====================================================================
 // Comunidade / Amigos — Firebase do app mobile (Lunar-ui).
-// Parte 1 da comunidade completa: publicar post (texto e foto) e comentar,
-// além do feed/perfis/amigos que já existiam.
+// Parte 1 da comunidade completa: publicar post (texto e foto) e comentar.
+// Parte 2: chat entre amigos (friendships/{pair}/msgs, igual ao mobile:
+// digitando/lido nos mapas typing/read do próprio users/{uid}, presença
+// seen renovada a cada 2 min). Feed/perfis/amigos já existiam.
 //
 // Como o mobile acessa (lib/session.dart + firestore.rules do Lunar-ui):
 //   * Projeto "ryzen-app-9647a", login ANÔNIMO (signInAnonymously).
@@ -171,7 +173,7 @@ async function ensureAuth(): Promise<string> {
 async function runQuery(collection: string, opts: {
   whereField?: string; whereOp?: string; whereValue?: string;
   orderField?: string; orderDir?: "ASCENDING" | "DESCENDING";
-  limit?: number; parent?: string;
+  limit?: number; parent?: string; select?: string[];
 } = {}): Promise<Doc[]> {
   const structuredQuery: Record<string, unknown> = {
     from: [{ collectionId: collection }],
@@ -188,6 +190,10 @@ async function runQuery(collection: string, opts: {
   }
   if (opts.orderField) {
     structuredQuery.orderBy = [{ field: { fieldPath: opts.orderField }, direction: opts.orderDir ?? "DESCENDING" }];
+  }
+  if (opts.select?.length) {
+    // Só os campos pedidos (ex.: badge de não lidas sem baixar foto base64).
+    structuredQuery.select = { fields: opts.select.map((fieldPath) => ({ fieldPath })) };
   }
   const url = opts.parent ? `${FS_BASE}/${opts.parent}:runQuery` : `${FS_BASE}:runQuery`;
   const rows = await httpJson(url, "POST", { structuredQuery });
@@ -274,6 +280,69 @@ async function toggleLike(postId: string, uid: string, liked: boolean): Promise<
   });
 }
 
+
+// ---------- presença + campos mapa do próprio usuário (chat) ----------
+/**
+ * Escrita pontual no próprio users/{me} via :commit: updateMask com o
+ * caminho pontilhado (ex.: "typing.{pair}") e transform REQUEST_TIME,
+ * o equivalente REST do serverTimestamp() que o mobile grava nos mapas
+ * read/typing. Sem fields: o mask+transform é o padrão do Firestore
+ * para serverTimestamp em update; sem transform, o mask sozinho apaga
+ * só aquele subcampo (limpar o "digitando" sem tocar no resto do mapa).
+ * Nunca sobrescreve name/color/foto: o mask limita ao caminho pedido.
+ */
+async function commitOwnUpdate(me: string, mask: string[], transforms: string[]): Promise<void> {
+  await httpJson(`${FS_BASE}:commit`, "POST", {
+    writes: [{
+      update: { name: `${FS_DOC_PREFIX}/users/${me}`, fields: {} },
+      updateMask: { fieldPaths: mask },
+      ...(transforms.length
+        ? { updateTransforms: transforms.map((fieldPath) => ({ fieldPath, setToServerValue: "REQUEST_TIME" })) }
+        : {}),
+    }],
+  });
+}
+const setOwnMapTime = (me: string, field: "typing" | "read", pair: string): Promise<void> =>
+  commitOwnUpdate(me, [`${field}.${pair}`], [`${field}.${pair}`]);
+const clearOwnMapField = (me: string, field: "typing" | "read", pair: string): Promise<void> =>
+  commitOwnUpdate(me, [`${field}.${pair}`], []);
+
+/** Valor timestamp dentro de um mapa do documento (read/typing do mobile). */
+const mapTime = (d: Doc | undefined, field: string, key: string): number => {
+  const t = d?.f[field]?.mapValue?.fields?.[key]?.timestampValue;
+  const ms = t ? Date.parse(t) : NaN;
+  return Number.isFinite(ms) ? ms : 0;
+};
+
+let presenceTimer = 0;
+let lastSeenTouch = 0;
+/**
+ * Renova só o `seen` (presença online < 5 min, igual ao mobile, que
+ * renova a cada 2 min). Não toca em name/color nem em nenhum outro
+ * campo do perfil. Throttle de 60 s entre renovações.
+ */
+async function touchSeen(): Promise<void> {
+  if (!myUid || Date.now() - lastSeenTouch < 60_000) return;
+  lastSeenTouch = Date.now();
+  const before = myUid;
+  try {
+    const uid = await ensureAuth(); // renova o token se a sessão ficou aberta
+    if (uid !== before) return; // conta trocou: não marca presença em uid novo
+    await commitOwnUpdate(uid, ["seen"], ["seen"]);
+  } catch { /* presença é best-effort: falhar aqui não quebra a tela */ }
+}
+/**
+ * Heartbeat de presença a cada 2 min enquanto o app estiver aberto.
+ * O renderer chama uma vez na subida; antes da primeira visita à
+ * Comunidade/Amigos não há conta ainda e o tick não faz nada (não cria
+ * conta anônima de quem nunca abriu a comunidade). Depois que a conta
+ * existe, o seen continua renovando mesmo fora da página social.
+ */
+export function startSocialPresence(): void {
+  if (presenceTimer) return;
+  presenceTimer = window.setInterval(() => { void touchSeen(); }, 120_000);
+}
+
 // ---------- dados da tela ----------
 interface Bundle {
   me: string;
@@ -292,6 +361,7 @@ async function loadBundle(opts: SocialOpts, force: boolean): Promise<Bundle> {
   const me = await ensureAuth();
   if (!profileSynced) {
     profileSynced = true;
+    lastSeenTouch = Date.now(); // o patch abaixo já grava o seen
     // Mesmo perfil que o mobile publica em users/{uid} (nome/cor/presença),
     // sem apagar foto/banner/following que já existam neste uid.
     void patchDoc(`users/${me}`, {
@@ -386,9 +456,25 @@ let seq = 0;
 let tab: "recent" | "hot" | "friends" = "recent";
 let query = "";
 let openProfile = "";
+// Chat (parte 2): vista interna sobre a mesma página social.
+let openChat = ""; // uid do amigo da conversa aberta ("" = nenhuma)
+let chatKind: SocialKind = "friends";
+let chatFromProfile = false; // voltar do chat retorna ao perfil, não à lista
+let chatToken = 0; // invalida polling/fetch de uma conversa já fechada
+let chatTimer = 0;
+let chatDraft = ""; // rascunho sobrevive a refresh/polling da conversa
+let chatReply: { name: string; text: string } | null = null;
+let chatImgB64 = "";
+const unreadCache = new Map<string, number>(); // badge de não lidas por amigo
+let unreadCacheAt = 0;
 
 export async function renderSocialPage(kind: SocialKind, opts: SocialOpts, force = false): Promise<void> {
   const mine = ++seq;
+  stopChatPolling(); // renderChat religa o polling se a conversa continuar aberta
+  if (openChat && kind !== chatKind) {
+    if (myUid) clearTyping(pairId(myUid, openChat));
+    openChat = ""; chatFromProfile = false;
+  }
   const title = $("social-title"), sub = $("social-sub"), state = $("social-state"), body = $("social-body");
   title.textContent = kind === "community" ? "Comunidade" : "Amigos";
   sub.textContent = kind === "community"
@@ -403,6 +489,15 @@ export async function renderSocialPage(kind: SocialKind, opts: SocialOpts, force
     if (mine !== seq) return;
     state.replaceChildren();
     body.removeAttribute("aria-busy");
+    startSocialPresence();
+    void touchSeen(); // presença fresca ao abrir a página (throttle interno)
+    if (openChat) {
+      if (linkState(b, openChat).state === "accepted") {
+        await renderChat(kind, opts, b, openChat, mine);
+        return;
+      }
+      openChat = ""; chatFromProfile = false; // amizade desfeita: volta à lista
+    }
     if (openProfile) { await renderProfile(kind, opts, b, openProfile, mine); return; }
     if (kind === "community") renderFeed(opts, b, mine);
     else renderFriends(opts, b, mine);
@@ -887,7 +982,19 @@ function personRow(opts: SocialOpts, b: Bundle, uid: string, mine: number, kind:
     : tVal(u ?? { id: uid, f: {} }, "seen") ? `visto ${ago(tVal(u!, "seen"))}` : "offline";
   who.append(el("b", "", name), el("small", isOnline(u) ? "rz-soc-online" : "", status));
   who.addEventListener("click", open);
-  row.append(avatarBtn(b, uid, name, open), who, friendAction(opts, b, uid, mine, kind));
+  row.append(avatarBtn(b, uid, name, open), who);
+  if (linkState(b, uid).state === "accepted") {
+    // Amigo: badge de não lidas (cache) + botão de conversa no lugar do
+    // selo "Amigo" (espaço curto na lateral do feed).
+    const unread = el("span", "rz-soc-unread");
+    unread.dataset.unread = uid;
+    const n = unreadCache.get(uid) ?? 0;
+    unread.textContent = n >= 30 ? "30+ novas" : `${n} ${n === 1 ? "nova" : "novas"}`;
+    unread.hidden = n <= 0;
+    row.append(unread, messageBtn(kind, opts, uid));
+  } else {
+    row.append(friendAction(opts, b, uid, mine, kind));
+  }
   return row;
 }
 
@@ -899,6 +1006,7 @@ function renderFriends(opts: SocialOpts, b: Bundle, mine: number): void {
   wrap.append(identityNote(b),
     searchRow("Buscar pessoas…", () => paintFriends(opts, b, list, mine)), list);
   paintFriends(opts, b, list, mine);
+  void loadUnreadBadges(b, mine); // badges de não lidas, sem travar a lista
 }
 
 function paintFriends(opts: SocialOpts, b: Bundle, list: HTMLElement, mine: number): void {
@@ -919,6 +1027,474 @@ function paintFriends(opts: SocialOpts, b: Bundle, list: HTMLElement, mine: numb
     "Você ainda não tem amigos nesta conta do PC. Adicione pessoas abaixo — no celular, seus amigos continuam lá.");
   section("Pedidos enviados", byState("sent"), "Nenhum pedido enviado esperando resposta.");
   section("Pessoas da comunidade", byState("none"), "Ainda não há outras pessoas para mostrar.");
+}
+
+
+// ---------- Chat entre amigos (parte 2) ----------
+// Mesmo modelo do mobile: a conversa É a amizade. Mensagens em
+// friendships/{pair}/msgs (pair = uids ordenados unidos por "_", só com
+// status accepted), campos from/text/img?/replyName?/replyText?/at
+// (serverTimestamp). Foto sozinha vai com text "📷 Foto". Digitando e
+// lido moram no próprio users/{uid}: typing={pair:ts} (<7 s) e
+// read={pair:ts}. Sem listener no REST: polling de 3,5 s com a vista
+// aberta, re-render só quando a assinatura (ids/at/visto) muda.
+const pairId = (a: string, b: string): string => [a, b].sort().join("_");
+
+function messageBtn(kind: SocialKind, opts: SocialOpts, uid: string, fromProfile = false): HTMLButtonElement {
+  const btn = el("button", "rz-soc-mini rz-soc-focus", "Mensagem");
+  btn.type = "button";
+  btn.addEventListener("click", () => openChatView(kind, opts, uid, fromProfile));
+  return btn;
+}
+
+function openChatView(kind: SocialKind, opts: SocialOpts, uid: string, fromProfile: boolean): void {
+  if (openChat !== uid) { chatDraft = ""; chatReply = null; chatImgB64 = ""; }
+  openChat = uid;
+  chatKind = kind;
+  chatFromProfile = fromProfile;
+  if (!fromProfile) openProfile = "";
+  void renderSocialPage(kind, opts);
+}
+
+function stopChatPolling(): void {
+  chatToken++;
+  if (chatTimer) { window.clearInterval(chatTimer); chatTimer = 0; }
+}
+
+/** Limpa meu "digitando" nesta conversa (best-effort, expira em 7 s). */
+function clearTyping(pair: string): void {
+  if (myUid) void clearOwnMapField(myUid, "typing", pair).catch(() => undefined);
+}
+
+function leaveChat(kind: SocialKind, opts: SocialOpts, pair: string): void {
+  clearTyping(pair);
+  stopChatPolling();
+  openChat = "";
+  chatReply = null;
+  if (!chatFromProfile) openProfile = "";
+  chatFromProfile = false;
+  void renderSocialPage(kind, opts);
+}
+
+const fmtMsgTime = (ms: number): string => {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString()
+    ? hm
+    : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hm}`;
+};
+
+/**
+ * Badge de não lidas na lista de amigos: por amigo aceito, últimas 30
+ * mensagens só com from/at (select leve, sem foto base64) comparadas ao
+ * meu read.{pair}. Cache de 30 s para a busca não refazer as queries.
+ */
+async function loadUnreadBadges(b: Bundle, mine: number): Promise<void> {
+  if (Date.now() - unreadCacheAt < 30_000) return;
+  const friends = [...b.users.keys()]
+    .filter((u) => u !== b.me && linkState(b, u).state === "accepted")
+    .slice(0, 16);
+  if (!friends.length) return;
+  unreadCacheAt = Date.now();
+  try {
+    const meDoc = await getDoc(`users/${b.me}`, ["read"]);
+    if (mine !== seq) return;
+    await Promise.all(friends.map(async (uid) => {
+      const pair = pairId(b.me, uid);
+      const readAt = mapTime(meDoc ?? undefined, "read", pair);
+      try {
+        const msgs = await runQuery("msgs", {
+          parent: `friendships/${pair}`, orderField: "at", orderDir: "DESCENDING",
+          limit: 30, select: ["from", "at"],
+        });
+        const n = msgs.filter((m) => sVal(m, "from") === uid && tVal(m, "at") > readAt).length;
+        unreadCache.set(uid, n);
+        if (mine !== seq) return;
+        document.querySelectorAll<HTMLElement>(`[data-unread="${uid}"]`).forEach((badge) => {
+          badge.textContent = n >= 30 ? "30+ novas" : `${n} ${n === 1 ? "nova" : "novas"}`;
+          badge.hidden = n <= 0;
+        });
+      } catch { /* badge é enfeite: sem ele a lista continua certa */ }
+    }));
+  } catch { unreadCacheAt = 0; }
+}
+
+async function renderChat(kind: SocialKind, opts: SocialOpts, b: Bundle, other: string, mine: number): Promise<void> {
+  const pair = pairId(b.me, other);
+  const token = ++chatToken;
+  const name = userName(b, other);
+  $("social-title").textContent = "Mensagens";
+  $("social-sub").textContent = `Conversa com ${name}`;
+
+  const body = $("social-body");
+  const wrap = el("div", "rz-soc-main rz-soc-chat-wrap");
+  body.replaceChildren(wrap);
+
+  const back = el("button", "rz-soc-mini rz-soc-focus", chatFromProfile ? "← Voltar ao perfil" : "← Voltar");
+  back.type = "button";
+  back.addEventListener("click", () => leaveChat(kind, opts, pair));
+
+  const goProfile = () => {
+    clearTyping(pair);
+    stopChatPolling();
+    openChat = "";
+    chatFromProfile = false;
+    openProfile = other;
+    void renderSocialPage(kind, opts);
+  };
+  const head = el("section", "rz-soc-chat-head");
+  const whoBtn = el("button", "rz-soc-who rz-soc-focus");
+  whoBtn.type = "button";
+  whoBtn.title = `Ver perfil de ${name}`;
+  const statusEl = el("small", "rz-soc-chat-status", "…");
+  whoBtn.append(el("b", "", name), statusEl);
+  whoBtn.addEventListener("click", goProfile);
+  head.append(avatarBtn(b, other, name, goProfile), whoBtn, el("span", "rz-soc-badge on", "Amigo"));
+
+  const list = el("div", "rz-soc-chat-list");
+  list.setAttribute("role", "log");
+  list.setAttribute("aria-label", `Mensagens da conversa com ${name}`);
+  list.append(el("p", "rz-soc-empty", "Carregando mensagens…"));
+  const newPill = el("button", "rz-soc-chat-newpill rz-soc-focus", "Novas mensagens ↓");
+  newPill.type = "button";
+  newPill.hidden = true;
+
+  // --- estado da conversa ---
+  let msgs: Doc[] = [];
+  let otherRead = 0;
+  let lastSig = "";
+  let lastReadMarked = 0;
+  let sending = false;
+  let pollBusy = false;
+  let typingActive = false;
+  let lastTypingSent = 0;
+  let statusTimer = 0;
+
+  const nearBottom = (): boolean =>
+    list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+  const scrollBottom = (): void => { list.scrollTop = list.scrollHeight; newPill.hidden = true; };
+  newPill.addEventListener("click", scrollBottom);
+  list.addEventListener("scroll", () => { if (nearBottom()) newPill.hidden = true; });
+
+  const updateStatus = (): void => {
+    const u = b.users.get(other);
+    const typingAt = mapTime(u, "typing", pair);
+    const typing = typingAt > 0 && Date.now() - typingAt < 7_000;
+    const playing = playingOf(u);
+    statusEl.textContent = typing ? "digitando…"
+      : playing ? `jogando ${playing}`
+      : isOnline(u) ? "online agora"
+      : tVal(u ?? { id: other, f: {} }, "seen") ? `visto ${ago(tVal(u!, "seen"))}` : "offline";
+    statusEl.className = `rz-soc-chat-status${typing ? " typing" : isOnline(u) ? " rz-soc-online" : ""}`;
+    // "digitando…" some sozinho ao vencer os 7 s, sem esperar o polling.
+    if (statusTimer) window.clearTimeout(statusTimer);
+    if (typing) {
+      statusTimer = window.setTimeout(() => {
+        if (token === chatToken) updateStatus();
+      }, Math.max(200, 7_100 - (Date.now() - typingAt)));
+    }
+  };
+
+  const lastMineIdx = (): number => {
+    for (let i = msgs.length - 1; i >= 0; i--) if (sVal(msgs[i], "from") === b.me) return i;
+    return -1;
+  };
+  const signature = (arr: Doc[]): string => {
+    let lastMineAt = 0;
+    for (const m of arr) if (sVal(m, "from") === b.me) lastMineAt = Math.max(lastMineAt, tVal(m, "at"));
+    const seen = lastMineAt > 0 && otherRead >= lastMineAt ? "1" : "0";
+    return arr.map((m) => `${m.id}:${tVal(m, "at")}`).join("|") + "#" + seen;
+  };
+
+  const paint = (mode: "bottom" | "auto", wasNear: boolean, grew: boolean): void => {
+    list.replaceChildren();
+    if (!msgs.length) {
+      list.append(el("p", "rz-soc-empty", `Nenhuma mensagem ainda. Manda a primeira para ${name}!`));
+      return;
+    }
+    const seenIdx = lastMineIdx();
+    msgs.forEach((m, idx) => {
+      const fromMe = sVal(m, "from") === b.me;
+      const row = el("div", `rz-soc-chat-row${fromMe ? " mine" : ""}`);
+      const bubble = el("div", "rz-soc-chat-bubble");
+      const replyText = sVal(m, "replyText");
+      if (replyText) {
+        const quote = el("div", "rz-soc-chat-quote");
+        quote.append(el("b", "", sVal(m, "replyName") || "Mensagem"), el("p", "", replyText));
+        bubble.append(quote);
+      }
+      const src = imgSrc(sVal(m, "img"));
+      if (src) {
+        const img = el("img", "rz-soc-chat-img");
+        img.src = src;
+        img.alt = fromMe ? "Foto que você enviou" : `Foto de ${name}`;
+        img.loading = "lazy";
+        img.addEventListener("error", () => img.remove());
+        img.addEventListener("load", () => { if (mode === "bottom" || wasNear) scrollBottom(); });
+        bubble.append(img);
+      }
+      const text = sVal(m, "text");
+      if (text && !(src && text === "📷 Foto")) bubble.append(el("p", "rz-soc-chat-text", text));
+      const meta = el("div", "rz-soc-chat-meta");
+      meta.append(el("span", "", fmtMsgTime(tVal(m, "at"))));
+      if (idx === seenIdx) {
+        const seen = otherRead >= tVal(m, "at") && tVal(m, "at") > 0;
+        meta.append(el("span", `rz-soc-chat-seen${seen ? " on" : ""}`, seen ? "✓✓ visto" : "✓ enviado"));
+      }
+      const replyBtn = el("button", "rz-soc-chat-replybtn rz-soc-focus", "Responder");
+      replyBtn.type = "button";
+      replyBtn.setAttribute("aria-label", `Responder à mensagem de ${fromMe ? "você" : name}`);
+      replyBtn.addEventListener("click", () => {
+        chatReply = {
+          name: fromMe ? authorName(opts, b) : name,
+          text: (text || "📷 Foto").slice(0, 120),
+        };
+        refreshReply();
+        input.focus();
+      });
+      meta.append(replyBtn);
+      bubble.append(meta);
+      row.append(bubble);
+      list.append(row);
+    });
+    if (mode === "bottom" || wasNear) scrollBottom();
+    else if (grew) newPill.hidden = false; // lendo o histórico: não puxa a tela
+  };
+
+  const markReadIfNeeded = (): void => {
+    let newestOther = 0;
+    for (const m of msgs) if (sVal(m, "from") === other) newestOther = Math.max(newestOther, tVal(m, "at"));
+    if (newestOther > lastReadMarked) {
+      lastReadMarked = newestOther;
+      unreadCache.set(other, 0);
+      void setOwnMapTime(b.me, "read", pair).catch(() => { lastReadMarked = 0; });
+    }
+  };
+
+  const fetchChat = async (first = false): Promise<void> => {
+    const [freshDesc, otherDoc] = await Promise.all([
+      runQuery("msgs", {
+        parent: `friendships/${pair}`, orderField: "at", orderDir: "DESCENDING", limit: 100,
+      }),
+      getDoc(`users/${other}`, ["name", "color", "seen", "playingGame", "playingAt", "typing", "read"]),
+    ]);
+    if (token !== chatToken || mine !== seq) return;
+    if (otherDoc) {
+      const old = b.users.get(other);
+      b.users.set(other, { id: other, f: { ...(old?.f ?? {}), ...otherDoc.f } });
+      otherRead = mapTime(otherDoc, "read", pair);
+    }
+    updateStatus();
+    const fresh = [...freshDesc].reverse(); // desc do servidor -> cronológica
+    // Mensagem minha recém-enviada que o polling ainda não viu não some.
+    const freshIds = new Set(fresh.map((m) => m.id));
+    const extras = msgs.filter((m) => !freshIds.has(m.id) && sVal(m, "from") === b.me);
+    const combined = [...fresh, ...extras].sort((x, y) => tVal(x, "at") - tVal(y, "at"));
+    const sig = signature(combined);
+    if (sig !== lastSig) {
+      const wasNear = nearBottom();
+      const grew = combined.length > msgs.length;
+      msgs = combined;
+      lastSig = sig;
+      paint(first ? "bottom" : "auto", wasNear, grew);
+    } else if (first) {
+      paint("bottom", true, false);
+    }
+    markReadIfNeeded();
+  };
+
+  const startPolling = (): void => {
+    if (chatTimer) return;
+    chatTimer = window.setInterval(() => {
+      if (token !== chatToken) return;
+      if ($("page-social").hidden) { // saiu da página: para e limpa o digitando
+        stopChatPolling();
+        clearTyping(pair);
+        return;
+      }
+      if (pollBusy) return;
+      pollBusy = true;
+      void fetchChat().catch(() => undefined).finally(() => { pollBusy = false; });
+    }, 3_500);
+  };
+
+  // --- composer: texto, foto (mesmo redimensionamento do post) e citação ---
+  const composer = el("section", "rz-soc-chat-composer");
+  const replyBar = el("div", "rz-soc-chat-replybar");
+  replyBar.hidden = true;
+  const replyTx = el("span", "rz-soc-chat-replytx");
+  const replyCancel = el("button", "rz-soc-chat-replycancel rz-soc-focus", "×");
+  replyCancel.type = "button";
+  replyCancel.setAttribute("aria-label", "Cancelar resposta citada");
+  replyBar.append(replyTx, replyCancel);
+  const refreshReply = (): void => {
+    replyBar.hidden = !chatReply;
+    if (chatReply) replyTx.textContent = `Respondendo a ${chatReply.name}: ${chatReply.text}`;
+  };
+  replyCancel.addEventListener("click", () => { chatReply = null; refreshReply(); input.focus(); });
+
+  const preview = el("div", "rz-soc-composer-preview");
+  preview.hidden = true;
+  const previewImg = el("img", "rz-soc-chat-img");
+  previewImg.alt = "Foto escolhida para enviar";
+  const removePhoto = el("button", "rz-soc-mini rz-soc-focus", "Remover foto");
+  removePhoto.type = "button";
+  preview.append(previewImg, removePhoto);
+
+  const err = el("p", "rz-soc-err");
+  err.hidden = true;
+  err.setAttribute("role", "alert");
+
+  const row = el("div", "rz-soc-chat-rowinput");
+  const photoBtn = el("button", "rz-soc-act rz-soc-photo-btn rz-soc-focus", "🖼 Foto");
+  photoBtn.type = "button";
+  const file = el("input");
+  file.type = "file";
+  file.accept = "image/*";
+  file.hidden = true;
+  file.setAttribute("aria-label", "Escolher foto para enviar");
+  const input = el("textarea", "rz-soc-chat-input");
+  input.maxLength = 1000;
+  input.rows = 2;
+  input.value = chatDraft;
+  input.placeholder = `Mensagem para ${name}…`;
+  input.setAttribute("aria-label", `Mensagem para ${name}`);
+  const counter = el("span", "rz-soc-counter", `${chatDraft.length}/1000`);
+  const send = el("button", "rz-soc-mini rz-soc-focus", "Enviar");
+  send.type = "button";
+  row.append(photoBtn, file, input, counter, send);
+  composer.append(replyBar, preview, err, row);
+
+  const refreshComposer = (): void => {
+    counter.textContent = `${chatDraft.length}/1000`;
+    send.disabled = sending || (!chatDraft.trim() && !chatImgB64);
+    photoBtn.disabled = sending;
+    removePhoto.disabled = sending;
+    preview.hidden = !chatImgB64;
+    if (chatImgB64) previewImg.src = `data:image/jpeg;base64,${chatImgB64}`;
+  };
+  const showErr = (msg: string): void => { err.textContent = msg; err.hidden = !msg; };
+
+  input.addEventListener("input", () => {
+    chatDraft = input.value;
+    refreshComposer();
+    if (chatDraft.trim()) {
+      // "digitando…" com throttle: renova a cada 3 s (vale por 7 s).
+      if (Date.now() - lastTypingSent > 3_000) {
+        lastTypingSent = Date.now();
+        typingActive = true;
+        void setOwnMapTime(b.me, "typing", pair).catch(() => undefined);
+      }
+    } else if (typingActive) {
+      typingActive = false;
+      clearTyping(pair);
+    }
+  });
+  photoBtn.addEventListener("click", () => file.click());
+  removePhoto.addEventListener("click", () => {
+    chatImgB64 = "";
+    file.value = "";
+    previewImg.removeAttribute("src");
+    refreshComposer();
+    input.focus();
+  });
+  file.addEventListener("change", async () => {
+    const chosen = file.files?.[0];
+    file.value = "";
+    if (!chosen) return;
+    showErr("");
+    photoBtn.disabled = true;
+    photoBtn.textContent = "Preparando foto…";
+    try {
+      const prepared = await fileToPostImage(chosen); // 1024px/JPEG/base64 <= 700k, igual ao post
+      if (openChat === other) chatImgB64 = prepared; // saiu da conversa: descarta
+    } catch (e) {
+      showErr(e instanceof Error ? e.message : "Não foi possível usar essa foto.");
+    } finally {
+      photoBtn.textContent = "🖼 Foto";
+      refreshComposer();
+      input.focus();
+    }
+  });
+
+  const submit = async (): Promise<void> => {
+    const sentDraft = chatDraft;
+    const sentImg = chatImgB64;
+    const sentReply = chatReply;
+    const text = chatDraft.trim().slice(0, 1000);
+    if (sending || (!text && !chatImgB64)) return;
+    sending = true;
+    showErr("");
+    send.textContent = "Enviando…";
+    refreshComposer();
+    try {
+      const uid = await ensureAuth();
+      if (uid !== b.me)
+        throw new SocialError("auth", "A sessão da comunidade mudou. Volte e abra a conversa de novo.");
+      const fields: Record<string, FsValue> = {
+        from: { stringValue: uid },
+        text: { stringValue: text || "📷 Foto" }, // foto sozinha, igual ao mobile
+      };
+      if (chatImgB64) fields.img = { stringValue: chatImgB64 };
+      if (chatReply) {
+        fields.replyName = { stringValue: chatReply.name.slice(0, 60) };
+        fields.replyText = { stringValue: chatReply.text.slice(0, 120) };
+      }
+      const doc = await createDoc(`friendships/${pair}/msgs/${randomDocId()}`, fields);
+      // Limpa só o que foi enviado (refresh/troca de conversa no meio do
+      // envio não pode apagar rascunho novo nem deixar o enviado p/ duplicar).
+      if (chatDraft === sentDraft) { chatDraft = ""; input.value = ""; }
+      if (chatImgB64 === sentImg) { chatImgB64 = ""; previewImg.removeAttribute("src"); }
+      if (chatReply === sentReply) { chatReply = null; refreshReply(); }
+      if (token === chatToken) {
+        msgs = [...msgs, doc].sort((x, y) => tVal(x, "at") - tVal(y, "at"));
+        lastSig = signature(msgs);
+        paint("bottom", true, true);
+      }
+      if (typingActive) { typingActive = false; clearTyping(pair); }
+    } catch (e) {
+      // Rascunho, foto e citação ficam para tentar de novo.
+      showErr(e instanceof SocialError ? e.message : "Não foi possível enviar. Tente de novo.");
+    } finally {
+      sending = false;
+      send.textContent = "Enviar";
+      refreshComposer();
+      if (token === chatToken) input.focus();
+    }
+  };
+  send.addEventListener("click", () => void submit());
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); void submit(); }
+  });
+
+  wrap.append(back, head, list, newPill, composer);
+  refreshReply();
+  refreshComposer();
+  updateStatus();
+  input.focus();
+
+  try {
+    await fetchChat(true);
+    if (token !== chatToken) return;
+    startPolling();
+  } catch (e) {
+    if (token !== chatToken) return;
+    list.replaceChildren();
+    const card = el("div", "rz-soc-state");
+    card.append(el("h3", "", "Não foi possível abrir a conversa"),
+      el("p", "", e instanceof SocialError ? e.message : "Algo deu errado ao carregar as mensagens."));
+    const retry = el("button", "rz-prof-btn primary rz-soc-focus", "Tentar de novo");
+    retry.type = "button";
+    retry.addEventListener("click", () => {
+      list.replaceChildren(el("p", "rz-soc-empty", "Carregando mensagens…"));
+      void fetchChat(true).then(startPolling).catch(() => {
+        list.replaceChildren(el("p", "rz-soc-empty", "Ainda não deu. Confira a conexão e tente de novo."));
+      });
+    });
+    card.append(retry);
+    list.append(card);
+  }
 }
 
 // ---------- Perfil de uma pessoa ----------
@@ -946,6 +1522,8 @@ async function renderProfile(kind: SocialKind, opts: SocialOpts, b: Bundle, uid:
   const bio = sVal(u ?? { id: uid, f: {} }, "bio").trim();
   if (bio) who.append(el("p", "rz-soc-bio", bio));
   idRow.append(avatarBtn(b, uid, name, () => undefined, true), who, friendAction(opts, b, uid, mine, kind));
+  if (uid !== b.me && linkState(b, uid).state === "accepted")
+    idRow.append(messageBtn(kind, opts, uid, true));
   hero.append(banner, idRow);
   const postsBox = el("div", "rz-soc-feed");
   postsBox.append(el("p", "rz-soc-empty", "Carregando posts…"));
