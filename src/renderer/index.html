@@ -122,8 +122,53 @@
       </div>
     </dialog>
     <main id="page-soon" class="page rz-soon" hidden><div class="rz-soon-card"><h2 id="soon-title">Comunidade</h2><p id="soon-text"></p></div></main>
-    <main id="page-account" class="page account" hidden>
-      <header class="topbar"><h2 class="tb-title">Conta</h2></header>
+    <main id="page-account" class="page account rz-profile" hidden>
+      <header class="topbar"><h2 class="tb-title">Perfil</h2></header>
+      <section class="rz-prof-hero" aria-label="Seu perfil">
+        <div class="rz-prof-banner"><img id="rz-prof-banner-img" alt="" hidden referrerpolicy="no-referrer" /><span id="rz-prof-banner-note" class="rz-prof-banner-note" hidden></span></div>
+        <div class="rz-prof-id">
+          <button id="rz-prof-avatar" class="avatar rz-prof-av" type="button" title="Foto de perfil" aria-label="Foto de perfil"><img alt="" hidden /><b>?</b></button>
+          <div class="rz-prof-who">
+            <h2 id="rz-prof-name">Jogador</h2>
+            <p id="rz-prof-sub" class="muted">Entre na sua conta NVIDIA para ver o seu perfil.</p>
+            <span id="rz-prof-status" class="badge-on" hidden><i></i>Conectado à NVIDIA</span>
+          </div>
+          <div class="rz-prof-stats" aria-label="Seus números">
+            <div class="rz-prof-stat"><b id="rz-stat-lib">—</b><span>na biblioteca</span></div>
+            <div class="rz-prof-stat"><b id="rz-stat-favs">0</b><span>favoritos</span></div>
+            <div class="rz-prof-stat"><b id="rz-stat-recent">0</b><span>jogados aqui</span></div>
+            <div class="rz-prof-stat"><b id="rz-stat-sess">0</b><span>sessões aqui</span></div>
+          </div>
+        </div>
+        <div class="rz-prof-actions">
+          <button id="rz-prof-lib" class="rz-prof-btn primary" type="button">Minha biblioteca</button>
+          <button id="rz-prof-favs" class="rz-prof-btn" type="button">Favoritos</button>
+          <button id="rz-prof-store" class="rz-prof-btn" type="button">Ryzen Store</button>
+          <button id="rz-prof-games" class="rz-prof-btn" type="button">Contas de jogos</button>
+          <button id="rz-prof-edit" class="rz-prof-btn" type="button">Editar perfil</button>
+        </div>
+      </section>
+      <section class="rz-prof-sec" aria-label="Favoritos">
+        <div class="rz-sec-head"><h3>Favoritos</h3><span id="rz-prof-favs-count"></span></div>
+        <p id="rz-prof-favs-empty" class="muted rz-status"></p>
+        <div id="rz-prof-favs-grid" class="rz-prof-grid"></div>
+      </section>
+      <section class="rz-prof-sec" aria-label="Da sua biblioteca">
+        <div class="rz-sec-head"><h3>Da sua biblioteca</h3><span id="rz-prof-lib-count"></span><button id="rz-prof-lib-all" class="rz-prof-link" type="button">Ver tudo</button></div>
+        <p id="rz-prof-lib-empty" class="muted rz-status"></p>
+        <div id="rz-prof-lib-grid" class="rz-prof-grid"></div>
+      </section>
+      <section class="rz-prof-sec" aria-label="Jogados recentemente">
+        <div class="rz-sec-head"><h3>Jogados recentemente</h3><span id="rz-prof-recent-count"></span></div>
+        <p id="rz-prof-recent-empty" class="muted rz-status"></p>
+        <div id="rz-prof-recent-grid" class="rz-prof-grid"></div>
+      </section>
+      <section class="rz-prof-sec" aria-label="Perfil social RYZEN">
+        <div class="rz-prof-soon">
+          <h3>Perfil social RYZEN</h3>
+          <p>Banner, posts e seguidores do app ainda não chegaram ao PC — chegam numa próxima parte da interface. Por enquanto, esta tela mostra só dados reais: sua conta NVIDIA, sua biblioteca, seus favoritos e o que você jogou neste aparelho. Nada aqui é inventado.</p>
+        </div>
+      </section>
       <div class="acc-wrap">
         <section id="acc-in" class="acc-card" hidden>
           <div class="acc-id">

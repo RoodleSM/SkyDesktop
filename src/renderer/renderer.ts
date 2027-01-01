@@ -201,11 +201,12 @@ function loadFavs(): Game[] {
   } catch { return []; }
 }
 const isFav = (g: Game) => loadFavs().some((f) => f.id === g.id);
+let onFavsChanged: (() => void) | undefined;
 function toggleFav(g: Game) {
   const favs = loadFavs();
   const next = favs.some((f) => f.id === g.id) ? favs.filter((f) => f.id !== g.id) : [g, ...favs];
   kvSet(FAV_KEY, JSON.stringify(next.slice(0, 200)));
-  void loadLibrary();
+  if (onFavsChanged && !$("page-account").hidden) onFavsChanged(); else void loadLibrary();
 }
 /** Possui o jogo? Grátis ou presente na biblioteca da conta (igual ao isOwned do mobile). */
 const isOwned = (g: Game) => g.free === true || (mineCache?.some((m) => m.id === g.id) ?? false);
@@ -301,6 +302,16 @@ function makeFocusable(card: HTMLElement, g: Game) {
 document.addEventListener("keydown", (e) => {
   if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
   const cur = document.activeElement as HTMLElement | null;
+  if (cur && $("page-account").contains(cur) && !cur.matches("input, textarea, select")) {
+    const items = [...$("page-account").querySelectorAll<HTMLElement>(".rz-lib, .rz-prof-btn, .rz-prof-link, .rz-prof-av")]
+      .filter((c) => c.offsetParent !== null);
+    const i = items.indexOf(cur); if (i < 0) return;
+    e.preventDefault();
+    const fwd = e.key === "ArrowRight" || e.key === "ArrowDown";
+    const next = items[Math.min(items.length - 1, Math.max(0, i + (fwd ? 1 : -1)))];
+    next?.focus(); next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   if (!cur || !$("page-grid").contains(cur) || !cur.matches(".rz-card, .rz-lib, .rz-feat")) return;
   const cards = [...$("page-grid").querySelectorAll<HTMLElement>(".rz-feat, .rz-card, .rz-lib")].filter((c) => c.offsetParent !== null);
   const i = cards.indexOf(cur); if (i < 0) return;
@@ -508,7 +519,7 @@ function setPage(p: Page) {
   syncNav(changed, forward);
   if (changed) { const pg = p === "home" ? $("page-home") : p === "acc" ? $("page-account") : p === "community" || p === "friends" ? $("page-soon") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
   if (p === "home") { void renderHome(); return; }
-  if (p === "acc") { void refreshAccount(); return; }
+  if (p === "acc") { void renderProfile(); return; }
   if (p === "community" || p === "friends") {
     $("soon-title").textContent = p === "community" ? "Comunidade" : "Amigos";
     $("soon-text").textContent = p === "community"
@@ -533,6 +544,84 @@ $("rz-search").addEventListener("click", () => { setPage("store"); $<HTMLInputEl
 $("rz-friends").addEventListener("click", () => setPage("friends"));
 $("rz-notif").addEventListener("click", () => toast("Nenhuma notificação nova."));
 $("rz-play").addEventListener("click", () => { if (!$("chero").hidden) $("chero-start").click(); else setPage("lib"); });
+
+// ---------- Perfil (parte 1): so dados reais ja existentes no desktop ----------
+// Nick/foto da conta NVIDIA (ou os escolhidos neste aparelho), biblioteca da
+// conta, favoritos e recentes locais. Banner/posts/seguidores dependem do
+// Firebase do mobile: a interface ja tem o lugar, com estado honesto.
+let profileSeq = 0;
+function profGrid(gridId: string, emptyId: string, countId: string, games: Game[], emptyText: string) {
+  $(gridId).replaceChildren(...games.slice(0, 12).map(libCard));
+  $(emptyId).textContent = games.length ? "" : emptyText;
+  $(countId).textContent = games.length ? `${games.length} ${games.length === 1 ? "jogo" : "jogos"}` : "";
+}
+async function renderProfile() {
+  const seq = ++profileSeq;
+  await refreshAccount();
+  if (seq !== profileSeq) return;
+  const favs = loadFavs(), recents = loadRecents();
+  $("rz-prof-name").textContent = signedIn ? displayName() : "Jogador";
+  $("rz-prof-sub").textContent = signedIn
+    ? (profile?.email ?? "Conta NVIDIA conectada neste aparelho.")
+    : "Entre na sua conta NVIDIA para ver a sua biblioteca e jogar. Favoritos e recentes deste aparelho já aparecem abaixo.";
+  $("rz-prof-status").hidden = !signedIn;
+  $("rz-stat-favs").textContent = String(favs.length);
+  $("rz-stat-recent").textContent = String(recents.length);
+  $("rz-stat-sess").textContent = String(Number(kvGet("skypro.sessN")) || 0);
+  $("rz-stat-lib").textContent = signedIn && mineCache ? String(mineCache.length) : "—";
+  // Banner: arte real do ultimo jogo jogado (ou do primeiro favorito); sem arte, gradiente do tema.
+  const bannerGame = recents.find((g) => g.imageUrl) ?? favs.find((g) => g.imageUrl);
+  const bannerImg = $<HTMLImageElement>("rz-prof-banner-img");
+  const bannerNote = $("rz-prof-banner-note");
+  bannerImg.onerror = () => { bannerImg.hidden = true; bannerNote.hidden = true; };
+  if (bannerGame?.imageUrl) {
+    bannerImg.src = bannerGame.imageUrl; bannerImg.hidden = false;
+    bannerNote.textContent = `Arte de ${bannerGame.title}`; bannerNote.hidden = false;
+  } else { bannerImg.removeAttribute("src"); bannerImg.hidden = true; bannerNote.hidden = true; }
+  profGrid("rz-prof-favs-grid", "rz-prof-favs-empty", "rz-prof-favs-count", favs,
+    "Nenhum favorito ainda. Na Loja ou na Biblioteca, abra um jogo e toque em Favoritar (ou clique com o botão direito na Biblioteca).");
+  profGrid("rz-prof-recent-grid", "rz-prof-recent-empty", "rz-prof-recent-count", recents,
+    "Você ainda não jogou nada neste aparelho. Quando jogar, os jogos aparecem aqui.");
+  if (!signedIn) {
+    profGrid("rz-prof-lib-grid", "rz-prof-lib-empty", "rz-prof-lib-count", [],
+      "Entre na sua conta NVIDIA (logo abaixo) para ver a sua biblioteca aqui.");
+    return;
+  }
+  if (!mineCache) $("rz-prof-lib-empty").textContent = "Carregando a sua biblioteca…";
+  try {
+    if (!mineCache) { mineCache = await api.library.list(); mineAt = Date.now(); }
+    if (seq !== profileSeq) return;
+    $("rz-stat-lib").textContent = String(mineCache.length);
+    profGrid("rz-prof-lib-grid", "rz-prof-lib-empty", "rz-prof-lib-count", mineCache,
+      "Nenhum jogo nas contas conectadas. Vincule suas lojas em Contas de jogos e sincronize.");
+  } catch (e) {
+    if (seq === profileSeq) {
+      $("rz-prof-lib-grid").replaceChildren(); $("rz-prof-lib-count").textContent = "";
+      $("rz-prof-lib-empty").textContent = `Não foi possível carregar a biblioteca: ${cleanError(e)}`;
+    }
+  }
+}
+onFavsChanged = () => void renderProfile();
+$("rz-prof-lib").addEventListener("click", () => setPage("lib"));
+$("rz-prof-lib-all").addEventListener("click", () => setPage("lib"));
+$("rz-prof-favs").addEventListener("click", () => { setPage("lib"); libChip = "favs"; void renderMine(); });
+$("rz-prof-store").addEventListener("click", () => setPage("store"));
+$("rz-prof-games").addEventListener("click", () => $("btn-accounts").click());
+$("rz-prof-edit").addEventListener("click", () => {
+  if (signedIn) { $("acc-in").scrollIntoView({ behavior: "smooth", block: "center" }); $<HTMLInputElement>("acc-nick").focus(); }
+  else $("acc-out").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+$("rz-prof-avatar").addEventListener("click", () => {
+  if (signedIn) $("acc-file").click();
+  else { $("acc-out").scrollIntoView({ behavior: "smooth", block: "center" }); $<HTMLButtonElement>("btn-login").focus(); }
+});
+// Esc volta para o Inicio (fora de dialogo, do jogo e de campos de texto).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || playing || document.querySelector("dialog[open]")) return;
+  const t = e.target as HTMLElement | null;
+  if (t && t.matches("input, textarea, select")) { t.blur(); return; }
+  if (!$("view-library").hidden && page !== "home") { e.preventDefault(); setPage("home"); }
+});
 
 // ---------- início: "Continue jogando" + descobertas ----------
 const RECENT_KEY = "gfn.recent";
