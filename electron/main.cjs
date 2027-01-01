@@ -11,12 +11,15 @@ const { execFile, spawn } = require("node:child_process");
 const WebSocket = require("ws");
 
 const ALLOWED_SUFFIXES = ["nvidia.com", "nvidiagrid.net", "geforcenow.com", "geforce.com"];
+// Comunidade/Amigos (parte 2): hosts EXATOS do Firebase do app mobile
+// (login anonimo + Firestore REST). Nada alem destes tres.
+const FIREBASE_HOSTS = ["identitytoolkit.googleapis.com", "securetoken.googleapis.com", "firestore.googleapis.com"];
 const hostAllowed = (raw, scheme) => {
   try {
     const u = new URL(raw);
     if (u.protocol !== scheme + ":" || u.username || u.password) return false;
     const h = u.hostname.toLowerCase();
-    return ALLOWED_SUFFIXES.some((s) => h === s || h.endsWith("." + s));
+    return FIREBASE_HOSTS.includes(h) || ALLOWED_SUFFIXES.some((s) => h === s || h.endsWith("." + s));
   } catch { return false; }
 };
 const wssAllowed = (raw) => {

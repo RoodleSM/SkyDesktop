@@ -15,6 +15,7 @@ import { openSignupGuide } from "./signup.js";
 import { coverFallbacks, coverInitials, coverHue } from "../core/catalog.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
+import { renderSocialPage } from "./social.js";
 
 const api: MobileApi = window.gfn;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -302,6 +303,16 @@ function makeFocusable(card: HTMLElement, g: Game) {
 document.addEventListener("keydown", (e) => {
   if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
   const cur = document.activeElement as HTMLElement | null;
+  if (cur && $("page-social").contains(cur) && !cur.matches("input, textarea, select")) {
+    const items = [...$("page-social").querySelectorAll<HTMLElement>(".rz-soc-focus")]
+      .filter((c) => c.offsetParent !== null && !(c as HTMLButtonElement).disabled);
+    const i = items.indexOf(cur); if (i < 0) return;
+    e.preventDefault();
+    const fwd = e.key === "ArrowRight" || e.key === "ArrowDown";
+    const next = items[Math.min(items.length - 1, Math.max(0, i + (fwd ? 1 : -1)))];
+    next?.focus(); next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   if (cur && $("page-account").contains(cur) && !cur.matches("input, textarea, select")) {
     const items = [...$("page-account").querySelectorAll<HTMLElement>(".rz-lib, .rz-prof-btn, .rz-prof-link, .rz-prof-av")]
       .filter((c) => c.offsetParent !== null);
@@ -514,17 +525,20 @@ function setPage(p: Page) {
   $("page-home").hidden = p !== "home";
   $("page-grid").hidden = p !== "lib" && p !== "store";
   $("page-account").hidden = p !== "acc";
-  $("page-soon").hidden = p !== "community" && p !== "friends";
+  $("page-social").hidden = p !== "community" && p !== "friends";
   const forward = ORDER[p] > ORDER[prev];
   syncNav(changed, forward);
-  if (changed) { const pg = p === "home" ? $("page-home") : p === "acc" ? $("page-account") : p === "community" || p === "friends" ? $("page-soon") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
+  if (changed) { const pg = p === "home" ? $("page-home") : p === "acc" ? $("page-account") : p === "community" || p === "friends" ? $("page-social") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
   if (p === "home") { void renderHome(); return; }
   if (p === "acc") { void renderProfile(); return; }
   if (p === "community" || p === "friends") {
-    $("soon-title").textContent = p === "community" ? "Comunidade" : "Amigos";
-    $("soon-text").textContent = p === "community"
-      ? "A comunidade do RYZEN está a caminho do PC: posts, comentários e perfis, igual ao app. Esta parte chega numa próxima atualização da interface."
-      : "Seus amigos do RYZEN estão a caminho do PC: lista, status online e conversa, igual ao app. Esta parte chega numa próxima atualização da interface.";
+    // Comunidade/Amigos (parte 2): Firebase do mobile via social.ts.
+    // Nao toca no login NVIDIA nem no iniciar jogos.
+    void renderSocialPage(p, {
+      displayName: displayName(),
+      colorIndex: Number(kvGet(AV_KEYS.color)) || 0,
+      toast,
+    });
     return;
   }
   libMode = p === "lib" ? "mine" : "catalog";
