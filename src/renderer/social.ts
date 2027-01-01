@@ -300,6 +300,15 @@ async function applySession(r: any, fallbackEmail = ""): Promise<string> {
  */
 async function linkEmailAccount(email: string, password: string): Promise<void> {
   const before = await ensureAuth();
+  // Nunca troca o email de uma conta já vinculada por engano: se o estado
+  // não confirmar que é anônima, para e pede para tentar de novo.
+  const state = await fetchAccountState(true);
+  if (state.linked)
+    throw new SocialError("other",
+      "Esta conta já está vinculada a um email. Para usar outra conta, use “Entrar com outra conta”.");
+  if (!state.known)
+    throw new SocialError("network",
+      "Não deu para confirmar o estado da conta agora, então nada foi alterado. Confira a conexão e tente de novo.");
   const r = await httpJson(identityUrl("update"), "POST",
     { idToken, email, password, returnSecureToken: true }, undefined, false);
   const uid = await applySession(r, email);
@@ -981,9 +990,12 @@ export function openSocialAccount(opts: SocialOpts, onChanged?: () => void): voi
     } else {
       const warn = el("div", "rz-soc-account-warn");
       warn.append(el("b", "", "Atenção: isto troca a conta deste PC"),
-        el("p", "", "Você passa a usar a conta do celular aqui: amigos, posts, chats e perfil de lá. " +
-          "A conta anônima atual deste PC fica para trás e não se mistura com a do celular — " +
-          "o que foi feito só nela (amigos/posts daqui) não vem junto e não dá para voltar a ela neste PC."));
+        el("p", "", linked
+          ? "Você passa a usar a outra conta aqui: amigos, posts, chats e perfil dela. " +
+            "Nada se mistura entre as contas; para voltar, é só entrar de novo com o email atual."
+          : "Você passa a usar a conta do celular aqui: amigos, posts, chats e perfil de lá. " +
+            "A conta anônima atual deste PC fica para trás e não se mistura com a do celular — " +
+            "o que foi feito só nela (amigos/posts daqui) não vem junto e não dá para voltar a ela neste PC."));
       card.append(warn);
     }
 
