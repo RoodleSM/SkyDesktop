@@ -12,6 +12,7 @@ passwd -d sky
 mkdir -p /etc/sudoers.d
 echo 'sky ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/skyos
 chmod 440 /etc/sudoers.d/skyos
+[ -f /etc/sudoers.d/ryzen-update ] && chmod 440 /etc/sudoers.d/ryzen-update || true
 cat > /home/sky/.bash_profile <<'PROFILE'
 # RYZEN: no tty1 abre a interface em tela cheia; no tty2, o gerenciador de Wi-Fi.
 # Vale igual no modo ao vivo e no sistema instalado (usuario criado no Calamares).
@@ -47,7 +48,7 @@ PROFILE
 chown sky:sky /home/sky/.bash_profile
 
 # O zip/Windows pode perder a permissão de execução.
-chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-ctl /usr/local/bin/skyos-wifi /usr/local/bin/skyos-browser /usr/local/bin/skyos-installer /usr/local/bin/skyos-post-install /usr/local/bin/skyos-criar-save
+chmod 755 /usr/local/bin/ryzen-update-install /usr/local/bin/skyos-session /usr/local/bin/skyos-ctl /usr/local/bin/skyos-wifi /usr/local/bin/skyos-browser /usr/local/bin/skyos-installer /usr/local/bin/skyos-post-install /usr/local/bin/skyos-criar-save
 
 # O Chromium do Electron precisa do sandbox; garante o bit SUID caso o kernel bloqueie user namespaces.
 for d in /opt/RYZEN /opt/SKYPRO; do

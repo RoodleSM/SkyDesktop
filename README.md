@@ -55,6 +55,40 @@ npm run desktop:dist            # AppImage/.deb (Linux) ou dmg (macOS)
 Sem instalar nada: suba no GitHub e o workflow `.github/workflows/desktop.yml` gera Windows e Linux (Actions → Artifacts; com tag `v*` anexa à release).
 Os executáveis não são assinados (aviso do SmartScreen na primeira abertura).
 
+## Atualização remota (GitHub Releases)
+
+O app se atualiza sozinho a partir das **releases deste repositório**: ao abrir
+(e a cada 6 horas) ele consulta a release mais recente, baixa em segundo plano
+o pacote da plataforma, confere tamanho e SHA-256 e mostra o card
+**"Atualização disponível — Atualizar e reiniciar"**. Nada é instalado no meio
+de um jogo nem sem o usuário confirmar; se algo falhar, a versão atual continua
+abrindo. Em **Configurações → Sobre** dá para ver a versão e verificar na mão.
+
+- **ISO instalada / Linux .deb:** instala via helper restrito
+  (`/usr/local/bin/ryzen-update-install`, sudo sem senha só para ele), que
+  valida caminho, pacote (`skypro`/`ryzen`) e versão antes de instalar, e a
+  sessão relança o app novo sem desligar o PC.
+- **Linux AppImage:** o arquivo novo substitui o atual (com cópia de reserva).
+- **Windows instalado (NSIS):** o instalador roda silencioso e reabre o app.
+  Windows **portátil** e **macOS**: o app avisa, mas a troca é manual pela
+  página de releases.
+
+### Publicar uma versão nova (passo a passo)
+
+1. Suba a versão no `package.json` (ex.: `0.1.0` → `0.2.0`) e commite na `main`.
+2. Crie e envie a tag com o mesmo número:
+   `git tag v0.2.0 && git push origin v0.2.0`
+3. O workflow **Desktop** compila Windows e Linux e publica a release da tag
+   com `.exe`, `.AppImage`, `.deb` e `SHA256SUMS.txt` anexados. Confira na aba
+   **Releases** se os quatro arquivos estão lá e se a release **não** está como
+   rascunho nem pré-release (o app só enxerga release publicada normal).
+4. Pronto: quem tem o app/ISO instalado recebe o aviso sozinho. Não precisa
+   mandar ISO nova para correção de app.
+
+> A primeira atualização de verdade é a próxima tag (ex.: `v0.2.0`): quem está
+> na `v0.1.0` **com este mecanismo** recebe. Quem instalou uma ISO anterior a
+> ele ainda precisa instalar uma vez a ISO nova para entrar no ciclo.
+
 ## Limites conhecidos
 
 - Biblioteca/contas usam GraphQL (games.geforce.com) e ALS (als.geforcenow.com) como o OpenNOW; também não testados ao vivo.

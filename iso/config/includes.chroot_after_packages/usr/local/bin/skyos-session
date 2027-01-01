@@ -44,6 +44,13 @@ while true; do
 		systemctl poweroff
 		exit 0
 	fi
+	# Codigo 42: o app instalou uma atualizacao e pediu para relancar
+	# (nao e falha de arranque nem pedido para desligar).
+	if [ "$code" -eq 42 ]; then
+		fails=0
+		sleep 1
+		continue
+	fi
 	# Rodou um bom tempo antes de cair: não é falha de arranque, zera a contagem.
 	if [ $(( $(date +%s) - start )) -ge 60 ]; then
 		fails=0

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Instala uma atualizacao do RYZEN (.deb) baixada pelo proprio app.
+# Roda como root via sudo SEM senha, mas so este script (ver
+# /etc/sudoers.d/ryzen-update): por isso ele valida tudo de novo aqui --
+# caminho, pacote e versao -- antes de instalar qualquer coisa.
+# Uso: ryzen-update-install /home/<usuario>/.config/SKYPRO/updates/<arquivo>.deb
+set -u
+LOG=/var/log/ryzen-update.log
+echo "=== ryzen-update-install $(date) args: $*" >> "$LOG" 2>/dev/null
+fail() { echo "ERRO: $1" | tee -a "$LOG" >&2; exit 1; }
+
+[ "$#" -eq 1 ] || fail "uso: ryzen-update-install <arquivo.deb>"
+DEB="$1"
+case "$DEB" in
+  /home/*/.config/SKYPRO/updates/*.deb|/home/*/.config/RYZEN/updates/*.deb) ;;
+  *) fail "caminho recusado: $DEB" ;;
+esac
+[ -f "$DEB" ] || fail "arquivo nao encontrado: $DEB"
+# Sem symlink: o arquivo tem que ser o .deb de verdade, nao um atalho.
+[ -L "$DEB" ] && fail "symlink recusado"
+
+PKG=$(dpkg-deb -f "$DEB" Package 2>/dev/null) || fail "pacote invalido"
+VER=$(dpkg-deb -f "$DEB" Version 2>/dev/null) || fail "pacote sem versao"
+ARCH=$(dpkg-deb -f "$DEB" Architecture 2>/dev/null) || fail "pacote sem arquitetura"
+case "$PKG" in skypro|ryzen) ;; *) fail "pacote recusado: $PKG" ;; esac
+case "$ARCH" in amd64|all) ;; *) fail "arquitetura recusada: $ARCH" ;; esac
+
+CUR=$(dpkg-query -W -f='${Version}' "$PKG" 2>/dev/null || echo "0")
+if ! dpkg --compare-versions "$VER" gt "$CUR"; then
+  fail "versao $VER nao e mais nova que a instalada ($CUR); nada instalado"
+fi
+
+echo "instalando $PKG $CUR -> $VER" >> "$LOG" 2>/dev/null
+export DEBIAN_FRONTEND=noninteractive
+if ! apt-get install -y "$DEB" >> "$LOG" 2>&1; then
+  fail "apt-get falhou; a versao atual foi mantida (ver $LOG)"
+fi
+# O sandbox do Chromium precisa do bit SUID apos a troca do pacote.
+for d in /opt/RYZEN /opt/SKYPRO; do
+  [ -f "$d/chrome-sandbox" ] && chmod 4755 "$d/chrome-sandbox" 2>/dev/null
+  [ -f "$d/skypro" ] && chmod 755 "$d/skypro" 2>/dev/null
+done
+echo "atualizacao $VER instalada com sucesso" >> "$LOG" 2>/dev/null
+exit 0

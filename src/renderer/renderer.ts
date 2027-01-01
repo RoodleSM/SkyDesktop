@@ -1326,7 +1326,8 @@ function sessionLeft(): { active: boolean; ms: number } {
 const fmtLeft = (ms: number) => { const t = Math.ceil(ms / 1000); const f = (n: number) => String(n).padStart(2, "0"); return `${f(Math.floor(t / 3600))}:${f(Math.floor((t % 3600) / 60))}:${f(t % 60)}`; };
 
 // ---- Apps abertos (Navegador rodando em segundo plano) ----
-type Desk = { launchApp?(o: { name: string }): Promise<{ ok: boolean; already?: boolean }>; appsState?(): Promise<Record<string, boolean>>; on?(ev: string, cb: (d: any) => void): () => void };
+type UpdateState = { status: string; currentVersion: string; latestVersion: string | null; progress: number; message: string; canInstall: boolean };
+type Desk = { launchApp?(o: { name: string }): Promise<{ ok: boolean; already?: boolean }>; appsState?(): Promise<Record<string, boolean>>; on?(ev: string, cb: (d: any) => void): () => void; updateStatus?(): Promise<UpdateState>; updateCheck?(): Promise<UpdateState>; updateInstall?(o: { inGame: boolean }): Promise<UpdateState> };
 const desk = () => (window as unknown as { gfnDesktop?: Desk }).gfnDesktop;
 const running = new Set<string>();
 const openApp = (name: string, label: string, web?: string) => () => {
@@ -1447,6 +1448,60 @@ setInterval(() => {
   if (down && !guideHeld) qm.toggle();
   guideHeld = down;
 }, 100);
+
+
+// ---------- atualização remota (GitHub Releases) ----------
+// O processo principal verifica/baixa em segundo plano; aqui só mostramos o
+// estado e pedimos a instalação quando o usuário confirma FORA de um jogo.
+let updateDismissed = false;
+function paintUpdate(st: UpdateState | undefined) {
+  if (!st) return;
+  const ver = document.getElementById("set-app-version");
+  if (ver && st.currentVersion) ver.textContent = `v${st.currentVersion}`;
+  const note = document.getElementById("set-update-state");
+  if (note) note.textContent = st.message || "Verificação automática pelo GitHub Releases.";
+  const checkBtn = document.getElementById("set-update-check") as HTMLButtonElement | null;
+  if (checkBtn) checkBtn.disabled = ["checking", "downloading", "installing"].includes(st.status);
+  const installBtn = document.getElementById("set-update-install") as HTMLButtonElement | null;
+  if (installBtn) {
+    installBtn.hidden = !(st.status === "ready" && st.canInstall);
+    installBtn.disabled = playing;
+    installBtn.textContent = playing ? "Encerre o jogo para atualizar" : "Atualizar e reiniciar";
+  }
+  const card = document.getElementById("update-card");
+  if (card) {
+    const showCard = !updateDismissed && !playing && st.status === "ready" && st.canInstall;
+    card.hidden = !showCard;
+    if (showCard) {
+      const title = document.getElementById("update-card-title");
+      const msg = document.getElementById("update-card-msg");
+      if (title) title.textContent = `Atualização disponível — v${st.latestVersion ?? ""}`;
+      if (msg) msg.textContent = "Já baixada e conferida. Instala e reinicia o RYZEN, sem fechar nada à força.";
+    }
+  }
+}
+async function requestUpdateInstall() {
+  const d = desk();
+  if (!d?.updateInstall) { toast("Atualização automática indisponível aqui."); return; }
+  if (playing) { toast("Encerre o jogo para atualizar."); return; }
+  paintUpdate(await d.updateInstall({ inGame: playing }).catch(() => undefined));
+}
+desk()?.on?.("updateState", (st: UpdateState) => paintUpdate(st));
+void desk()?.updateStatus?.().then(paintUpdate).catch(() => undefined);
+document.getElementById("set-update-check")?.addEventListener("click", () => {
+  updateDismissed = false;
+  void desk()?.updateCheck?.().then(paintUpdate).catch(() => toast("Não foi possível verificar atualizações agora."));
+});
+document.getElementById("set-update-install")?.addEventListener("click", () => void requestUpdateInstall());
+document.getElementById("update-card-install")?.addEventListener("click", () => void requestUpdateInstall());
+document.getElementById("update-card-later")?.addEventListener("click", () => {
+  updateDismissed = true;
+  const card = document.getElementById("update-card");
+  if (card) card.hidden = true;
+});
+// Se uma atualização ficar pronta durante o jogo, o card só aparece depois
+// que a sessão termina (nunca por cima do stream).
+setInterval(() => { if (!playing) void desk()?.updateStatus?.().then(paintUpdate).catch(() => undefined); }, 30000);
 
 // ---------- início ----------
 const bootAt = performance.now();

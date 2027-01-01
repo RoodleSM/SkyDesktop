@@ -1,0 +1,3 @@
+# Atualizacao remota do RYZEN: sudo sem senha SO para o helper que valida
+# caminho/pacote/versao antes de instalar (nada alem disso).
+%sudo ALL=(root) NOPASSWD: /usr/local/bin/ryzen-update-install *

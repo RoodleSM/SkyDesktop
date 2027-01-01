@@ -9,6 +9,7 @@ const http = require("node:http");
 const net = require("node:net");
 const { execFile, spawn } = require("node:child_process");
 const WebSocket = require("ws");
+const { initUpdater } = require("./updater.cjs");
 
 const ALLOWED_SUFFIXES = ["nvidia.com", "nvidiagrid.net", "geforcenow.com", "geforce.com"];
 // Comunidade/Amigos (parte 2): hosts EXATOS do Firebase do app mobile
@@ -436,6 +437,7 @@ else {
     // Só o necessário: mouse capturado, tela cheia e gamepad. Câmera/microfone/etc. negados.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(["pointerLock", "fullscreen"].includes(permission)));
     createWindow();
+    initUpdater({ app, send, handle }); // atualização remota (GitHub Releases), em segundo plano
     app.on("activate", () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
   });
   app.on("window-all-closed", () => { stopLink(); if (process.platform !== "darwin") app.quit(); });

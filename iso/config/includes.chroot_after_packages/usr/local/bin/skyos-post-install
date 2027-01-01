@@ -69,6 +69,7 @@ done
 mkdir -p /etc/sudoers.d
 echo "$U ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/skyos
 chmod 440 /etc/sudoers.d/skyos
+[ -f /etc/sudoers.d/ryzen-update ] && chmod 440 /etc/sudoers.d/ryzen-update
 
 # Autologin explicito por terminal (tty1 = interface, tty2 = Wi-Fi).
 # Nao usar so o drop-in de template getty@.service.d: o drop-in especifico
@@ -101,7 +102,7 @@ mkdir -p /var/lib/systemd/linger 2>/dev/null
 touch "/var/lib/systemd/linger/$U" 2>/dev/null
 
 # App executavel e sandbox do Chromium com SUID (o unpackfs pode perder o bit).
-chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-ctl /usr/local/bin/skyos-wifi \
+chmod 755 /usr/local/bin/ryzen-update-install /usr/local/bin/skyos-session /usr/local/bin/skyos-ctl /usr/local/bin/skyos-wifi \
           /usr/local/bin/skyos-browser /usr/local/bin/skyos-criar-save 2>/dev/null
 for d in /opt/RYZEN /opt/SKYPRO; do
 	[ -f "$d/chrome-sandbox" ] && chmod 4755 "$d/chrome-sandbox"

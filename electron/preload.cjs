@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("gfnDesktop", {
   btStatus: call("btStatus"), btPower: call("btPower"), btScan: call("btScan"), btConnect: call("btConnect"), btDisconnect: call("btDisconnect"), btRemove: call("btRemove"), btPair: call("btPair"),
   appsAvailable: call("appsAvailable"), launchApp: call("launchApp"),
   setImmersive: call("setImmersive"), toggleFullscreen: call("toggleFullscreen"), exit: call("exit"),
+  updateStatus: call("updateStatus"), updateCheck: call("updateCheck"), updateInstall: call("updateInstall"),
   on(event, cb) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event).add(cb);
