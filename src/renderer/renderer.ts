@@ -191,30 +191,152 @@ function coverPlaceholder(el: HTMLElement, title: string) {
   el.style.setProperty("--h", String(coverHue(title)));
 }
 
-const ICON_CLOUD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.2a4.2 4.2 0 0 1-.6-8.3A6.2 6.2 0 0 1 18.2 9.6a4.3 4.3 0 0 1-.4 8.6z" fill="currentColor"/></svg>';
-const ICON_LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.4" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
 
-/** Cartão de jogo (capa + selo). Loja: Grátis/Pago. Biblioteca: loja da conta. */
-function tile(g: Game): HTMLElement {
+// ---------- favoritos (igual ao mobile: coração no card, chip Favoritos) ----------
+const FAV_KEY = "ryzen.favs";
+function loadFavs(): Game[] {
+  try {
+    const raw = JSON.parse(safeKV().getItem(FAV_KEY) ?? "[]");
+    return (Array.isArray(raw) ? raw : []).filter((g) => g && g.id && g.title).slice(0, 200);
+  } catch { return []; }
+}
+const isFav = (g: Game) => loadFavs().some((f) => f.id === g.id);
+function toggleFav(g: Game) {
+  const favs = loadFavs();
+  const next = favs.some((f) => f.id === g.id) ? favs.filter((f) => f.id !== g.id) : [g, ...favs];
+  kvSet(FAV_KEY, JSON.stringify(next.slice(0, 200)));
+  void loadLibrary();
+}
+/** Possui o jogo? Grátis ou presente na biblioteca da conta (igual ao isOwned do mobile). */
+const isOwned = (g: Game) => g.free === true || (mineCache?.some((m) => m.id === g.id) ?? false);
+const genreOf = (g: Game) => g.genres?.[0] || "Jogo";
+
+const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+const ICON_CART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.4l2.2 11.2a1.8 1.8 0 0 0 1.8 1.4h8.4a1.8 1.8 0 0 0 1.8-1.4L21 8H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="20.4" r="1.6" fill="currentColor"/><circle cx="17.5" cy="20.4" r="1.6" fill="currentColor"/></svg>';
+const ICON_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.7C6.4 16.9 3 13.6 3 9.9 3 7.2 5.1 5 7.8 5c1.7 0 3.3.9 4.2 2.3C12.9 5.9 14.5 5 16.2 5 18.9 5 21 7.2 21 9.9c0 3.7-3.4 7-9 10.8z" fill="currentColor"/></svg>';
+
+/** Botão Jogar (accent) ou Adquirir (discreto), como no card da loja mobile. */
+function actionBtn(g: Game): HTMLElement {
+  const owned = isOwned(g);
   const b = document.createElement("button");
-  b.className = "game";
   b.type = "button";
-  b.setAttribute("aria-label", g.title);
-  const art = document.createElement("div");
-  art.className = "art";
-  coverPlaceholder(art, g.title);
-  if (g.imageUrl) artImage(art, g.imageUrl, () => b.classList.add("noart"));
-  else b.classList.add("noart");
-  const t = document.createElement("div"); t.className = "t"; t.textContent = g.title;
-  const badge = document.createElement("span");
-  const free = g.free === true, paid = g.free === false;
-  badge.className = `badge${paid ? " paid" : ""}`;
-  badge.innerHTML = paid ? ICON_LOCK : ICON_CLOUD;
-  const lbl = document.createElement("span"); lbl.textContent = free ? "Grátis" : paid ? "Pago" : (g.store || "Nuvem");
-  badge.append(lbl);
-  b.append(art, t, badge);
-  b.addEventListener("click", () => void play(g.id, g.title, g.imageUrl, g.altId));
+  b.className = `rz-action${owned ? " owned" : ""}`;
+  b.innerHTML = owned ? ICON_PLAY : ICON_CART;
+  const lbl = document.createElement("span"); lbl.textContent = owned ? "Jogar" : "Adquirir";
+  b.append(lbl);
+  b.addEventListener("click", (e) => { e.stopPropagation(); void play(g.id, g.title, g.imageUrl, g.altId); });
   return b;
+}
+function freeBadge(): HTMLElement {
+  const s = document.createElement("span"); s.className = "rz-free"; s.textContent = "Grátis"; return s;
+}
+function artBox(g: Game, cls: string): HTMLElement {
+  const art = document.createElement("div");
+  art.className = cls;
+  coverPlaceholder(art, g.title);
+  if (g.imageUrl) artImage(art, g.imageUrl);
+  return art;
+}
+
+/** Card da grade da Loja: arte 16:9, nome, gênero e botão Jogar/Adquirir. */
+function storeCard(g: Game): HTMLElement {
+  const card = document.createElement("article");
+  card.className = "rz-card";
+  const art = artBox(g, "art rz-card-art");
+  if (g.free === true) art.append(freeBadge());
+  const body = document.createElement("div"); body.className = "rz-card-body";
+  const t = document.createElement("div"); t.className = "rz-card-t"; t.textContent = g.title;
+  const sub = document.createElement("div"); sub.className = "rz-card-sub"; sub.textContent = genreOf(g);
+  body.append(t, sub, actionBtn(g));
+  card.append(art, body);
+  makeFocusable(card, g);
+  return card;
+}
+
+/** Card largo do carrossel de destaque da Loja (selo DESTAQUE, gradiente, botão + detalhes). */
+function featuredCard(g: Game): HTMLElement {
+  const card = document.createElement("article");
+  card.className = "rz-feat";
+  const art = artBox(g, "art rz-feat-art");
+  if (g.free === true) art.append(freeBadge());
+  const info = document.createElement("div"); info.className = "rz-feat-info";
+  const kick = document.createElement("span"); kick.className = "rz-feat-kick"; kick.textContent = "★ DESTAQUE";
+  const t = document.createElement("div"); t.className = "rz-feat-t"; t.textContent = g.title;
+  const sub = document.createElement("div"); sub.className = "rz-card-sub"; sub.textContent = genreOf(g);
+  const row = document.createElement("div"); row.className = "rz-feat-row";
+  const more = document.createElement("button");
+  more.type = "button"; more.className = "rz-round"; more.textContent = "···"; more.setAttribute("aria-label", "Detalhes");
+  more.addEventListener("click", (e) => { e.stopPropagation(); showDetails(g); });
+  row.append(actionBtn(g), more);
+  info.append(kick, t, sub, row);
+  card.append(art, info);
+  makeFocusable(card, g);
+  return card;
+}
+
+/** Card da Biblioteca: capa vertical 2:3 cheia, coração se favorito (igual ao mobile). */
+function libCard(g: Game): HTMLElement {
+  const card = document.createElement("article");
+  card.className = "rz-lib";
+  card.setAttribute("aria-label", g.title);
+  const art = artBox(g, "art rz-lib-art");
+  if (isFav(g)) { const h = document.createElement("span"); h.className = "rz-heart"; h.innerHTML = ICON_HEART; art.append(h); }
+  const t = document.createElement("div"); t.className = "rz-lib-t"; t.textContent = g.title;
+  card.append(art, t);
+  makeFocusable(card, g);
+  card.addEventListener("contextmenu", (e) => { e.preventDefault(); toggleFav(g); });
+  return card;
+}
+
+
+/** Card focável estilo console: clique/Enter abre detalhes; setas movem o foco na grade. */
+function makeFocusable(card: HTMLElement, g: Game) {
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.addEventListener("click", () => showDetails(g));
+  card.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showDetails(g); }
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+  const cur = document.activeElement as HTMLElement | null;
+  if (!cur || !$("page-grid").contains(cur) || !cur.matches(".rz-card, .rz-lib, .rz-feat")) return;
+  const cards = [...$("page-grid").querySelectorAll<HTMLElement>(".rz-feat, .rz-card, .rz-lib")].filter((c) => c.offsetParent !== null);
+  const i = cards.indexOf(cur); if (i < 0) return;
+  e.preventDefault();
+  const cols = Math.max(1, Math.round(($("grid").clientWidth || 1) / Math.max(1, cur.offsetWidth + 18)));
+  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? cols : -cols;
+  const next = cards[Math.min(cards.length - 1, Math.max(0, i + step))];
+  next?.focus(); next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+
+/** Detalhes do jogo, como o diálogo do mobile: capa, chips, Jogar/Adquirir e Favoritar. */
+function showDetails(g: Game) {
+  const dlg = $<HTMLDialogElement>("rz-details");
+  const owned = isOwned(g);
+  const art = $("rz-det-art"); art.replaceChildren(); art.className = "art rz-det-art";
+  coverPlaceholder(art, g.title);
+  if (g.imageUrl) artImage(art, g.imageUrl);
+  $("rz-det-title").textContent = g.title;
+  const chips = $("rz-det-chips"); chips.replaceChildren();
+  const mkChip = (txt: string, filled: boolean) => {
+    const c = document.createElement("span"); c.className = `rz-det-chip${filled ? " filled" : ""}`; c.textContent = txt; chips.append(c);
+  };
+  mkChip(genreOf(g), true);
+  if (g.store) mkChip(g.store, false);
+  if (g.free === true) mkChip("Gratuito", false);
+  $("rz-det-note").textContent = owned ? "" :
+    "Este jogo não está na sua biblioteca. Ao tocar em Adquirir, abrimos a sessão com a loja aberta na página do jogo, para você comprar por lá.";
+  const playBtn = $<HTMLButtonElement>("rz-det-play");
+  playBtn.innerHTML = owned ? ICON_PLAY : ICON_CART;
+  const pl = document.createElement("span"); pl.textContent = owned ? "Jogar" : "Adquirir"; playBtn.append(pl);
+  playBtn.onclick = () => { dlg.close(); void play(g.id, g.title, g.imageUrl, g.altId); };
+  const favBtn = $<HTMLButtonElement>("rz-det-fav");
+  favBtn.innerHTML = ICON_HEART;
+  const fl = document.createElement("span"); fl.textContent = isFav(g) ? "Remover" : "Favoritar"; favBtn.append(fl);
+  favBtn.onclick = () => { toggleFav(g); showDetails(g); };
+  if (!dlg.open) dlg.showModal();
 }
 
 type LibMode = "catalog" | "mine";
@@ -223,152 +345,142 @@ let mineCache: Game[] | undefined;
 let mineAt = 0;
 const MINE_FRESH_MS = 120_000;
 let storeAll: Game[] | undefined;
+let mineWanted = false;
 
 // ---------- loja ----------
-type Chip = "all" | "paid" | "free" | "cloud";
+type Chip = "all" | "free" | "favs";
 let chip: Chip = "all";
-let cat: string | undefined;            // rótulo da categoria escolhida
-let resultsMode: "featured" | "news" | "cats" | undefined;
+let genre: string | undefined;         // gênero escolhido nos chips
+let libChip: "all" | "favs" = "all";   // Biblioteca: Todos/Favoritos (kChips do mobile)
 let shown = 0;
 let currentList: Game[] = [];
 const PAGE_N = 90;
 
-const CATS: { label: string; re: RegExp; icon: string }[] = [
-  { label: "Ação", re: /action|shooter|fighting|beat|ação|acao/i, icon: '<path d="M7 7h10c2.4 0 3.6 1.6 4.2 4.6l.6 3.4c.3 2-.7 3.4-2.4 3.4-1 0-1.8-.5-2.5-1.5L16 15.5H8l-.9 1.4c-.7 1-1.5 1.5-2.5 1.5-1.7 0-2.7-1.4-2.4-3.4l.6-3.4C3.4 8.6 4.6 7 7 7z" fill="currentColor"/><path d="M8.5 10v3M7 11.5h3" stroke="#0c121e" stroke-width="1.4" stroke-linecap="round"/><circle cx="15.5" cy="10.8" r="1" fill="#0c121e"/><circle cx="17.5" cy="12.5" r="1" fill="#0c121e"/>' },
-  { label: "RPG", re: /rpg|role/i, icon: '<path d="M5 19L19 5M14 5h5v5M5 5l14 14M5 10V5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' },
-  { label: "Corrida", re: /racing|driving|corrida/i, icon: '<path d="M4 15l1.600-5c.3-1 1.100-1.600 2.200-1.600h8.400c1.100 0 1.900.6 2.200 1.600L20 15v4h-3v-1.500H7V19H4z" fill="currentColor"/><circle cx="7.500" cy="14.500" r="1.200" fill="#0c121e"/><circle cx="16.500" cy="14.500" r="1.200" fill="#0c121e"/>' },
-  { label: "Esporte", re: /sport|football|soccer|esporte/i, icon: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
-  { label: "Multiplayer", re: /multiplayer|mmo|co-?op|battle royale|moba|online/i, icon: '<circle cx="9" cy="8" r="3.200" fill="currentColor"/><circle cx="17" cy="9" r="2.600" fill="currentColor" opacity=".8"/><path d="M3 20c.4-3.600 3-5.500 6-5.500s5.600 1.900 6 5.500zM15 14.800c3 0 5.400 1.700 5.800 5.200H17" fill="currentColor"/>' },
-  { label: "Puzzle", re: /puzzle|quebra/i, icon: '<path d="M10 4a2 2 0 0 1 4 0v2h4v4h-2a2 2 0 0 0 0 4h2v4h-4v-2a2 2 0 0 0-4 0v2H6v-4h2a2 2 0 0 0 0-4H6V6h4z" fill="currentColor"/>' },
-  { label: "Indie", re: /indie/i, icon: '<path d="M6 4h2v2h8V4h2v3h2v6h-2v3h-2v-2h-2v2h-4v-2H8v2H6v-3H4V7h2zM8 9v2h2V9zm6 0v2h2V9zM3 9h1v3H3zm17 0h1v3h-1z" fill="currentColor"/>' },
-  { label: "Aventura", re: /adventure|aventura/i, icon: '<path d="M12 2.800l2.800 5.800 6.300.9-4.600 4.400 1.100 6.300-5.600-3-5.600 3 1.100-6.300L2.900 9.500l6.300-.9z" fill="currentColor"/>' },
-];
+function chipBtn(label: string, on: boolean, fn: () => void): HTMLElement {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = `chip${on ? " on" : ""}`; b.textContent = label;
+  b.addEventListener("click", fn);
+  return b;
+}
+/** Chips da Loja: Todos, Gratuitos, Favoritos e os gêneros reais do catálogo. */
+function paintStoreChips(all: Game[]) {
+  const row = $("chips"); row.hidden = false;
+  const counts = new Map<string, number>();
+  for (const g of all) { const x = g.genres?.[0] || "Outros"; counts.set(x, (counts.get(x) ?? 0) + 1); }
+  const genres = [...counts.entries()].sort((a, b) => (a[0] === "Outros" ? 1 : b[0] === "Outros" ? -1 : b[1] - a[1])).map(([x]) => x);
+  if (genre && !genres.includes(genre)) genres.unshift(genre);
+  const items = [
+    chipBtn("Todos", chip === "all" && !genre, () => { chip = "all"; genre = undefined; void renderStore(); }),
+    chipBtn("Gratuitos", chip === "free" && !genre, () => { chip = "free"; genre = undefined; void renderStore(); }),
+  ];
+  if (loadFavs().length || chip === "favs")
+    items.push(chipBtn("Favoritos", chip === "favs", () => { chip = "favs"; genre = undefined; void renderStore(); }));
+  for (const x of genres)
+    items.push(chipBtn(x, genre === x, () => { genre = genre === x ? undefined : x; if (genre) chip = "all"; void renderStore(); }));
+  row.replaceChildren(...items);
+}
+/** Chips da Biblioteca: Todos, Favoritos e Atualizar (igual ao mobile). */
+function paintLibChips() {
+  const row = $("chips"); row.hidden = false;
+  row.replaceChildren(
+    chipBtn("Todos", libChip === "all", () => { libChip = "all"; void renderMine(); }),
+    chipBtn("Favoritos", libChip === "favs", () => { libChip = "favs"; void renderMine(); }),
+    chipBtn("Atualizar", false, () => { mineCache = undefined; void renderMine(); }),
+  );
+}
 
-const matchCat = (g: Game, c: { re: RegExp }) => (g.genres ?? []).some((x) => c.re.test(x));
 function applyFilters(all: Game[]): Game[] {
   const q = $<HTMLInputElement>("search").value.trim().toLowerCase();
-  const c = CATS.find((x) => x.label === cat);
-  return all.filter((g) => {
+  const base = chip === "favs" ? loadFavs() : all;
+  return base.filter((g) => {
     if (q && !`${g.title} ${g.store} ${(g.genres ?? []).join(" ")}`.toLowerCase().includes(q)) return false;
-    if (chip === "paid" && g.free !== false) return false;
     if (chip === "free" && g.free !== true) return false;
-    if (chip === "cloud" && g.optimized !== true) return false;
-    if (c && !matchCat(g, c)) return false;
+    if (genre && (g.genres?.[0] || "Outros") !== genre) return false;
     return true;
   });
 }
 
-const FEATURED = ["marvel rivals", "forza horizon 5", "warzone", "minecraft", "grand theft auto v", "elden ring", "witcher 3", "genshin", "fortnite", "cyberpunk", "counter-strike 2", "apex legends", "baldur", "red dead", "rocket league", "path of exile"];
-function featured(all: Game[]): Game[] {
-  const out: Game[] = [];
-  const used = new Set<string>();
-  for (const k of FEATURED) {
-    const g = all.find((x) => x.imageUrl && !used.has(x.id) && x.title.toLowerCase().includes(k));
-    if (g) { out.push(g); used.add(g.id); }
-  }
-  if (out.length < 10) for (const g of all) { if (out.length >= 10) break; if (g.imageUrl && !used.has(g.id) && (g.free || g.optimized)) { out.push(g); used.add(g.id); } }
-  return out.slice(0, 12);
-}
-const newest = (all: Game[]) => all.filter((g) => g.imageUrl && (g.order ?? 0) > 0).sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
-
-function showResults(list: Game[], title: string, back: boolean) {
+function showGrid(list: Game[], title: string, card: (g: Game) => HTMLElement) {
   currentList = list; shown = 0;
-  $("store-sections").hidden = true; $("results").hidden = false;
-  $("cat-list").hidden = true; $("grid").hidden = false;
+  $("grid").className = libMode === "mine" ? "grid rz-libgrid" : "grid rz-storegrid";
   $("results-title").textContent = title;
-  $("results-back").hidden = !back;
+  $("results-count").textContent = list.length ? `${list.length} ${list.length === 1 ? "jogo" : "jogos"}` : "";
   $("grid").replaceChildren();
-  $("library-status").textContent = list.length ? "" : "Nenhum jogo encontrado.";
-  moreResults();
-}
-function moreResults() {
-  const next = currentList.slice(shown, shown + PAGE_N);
-  const first = shown === 0;
-  $("grid").append(...next.map(tile));
-  if (first) stagger($("grid").children);
-  shown += next.length;
-  $("grid-more").hidden = shown >= currentList.length;
-}
-$("grid-more").addEventListener("click", moreResults);
-
-function showCatList() {
-  resultsMode = "cats";
-  $("store-sections").hidden = true; $("results").hidden = false;
-  $("grid").hidden = true; $("grid-more").hidden = true; $("cat-list").hidden = false;
-  $("results-title").textContent = "Categorias"; $("results-back").hidden = false; $("library-status").textContent = "";
-  const genres = new Map<string, number>();
-  for (const g of storeAll ?? []) for (const x of g.genres ?? []) genres.set(x, (genres.get(x) ?? 0) + 1);
-  const items = [...genres.entries()].sort((a, b) => b[1] - a[1]).map(([name, n]) => {
-    const b = document.createElement("button"); b.type = "button"; b.className = "cat";
-    const l = document.createElement("span"); l.textContent = name; const c = document.createElement("small"); c.textContent = `${n}`;
-    b.append(l, c);
-    b.addEventListener("click", () => { resultsMode = undefined; $<HTMLInputElement>("search").value = name; renderStore(); });
-    return b;
-  });
-  $("cat-list").replaceChildren(...items);
-  stagger($("cat-list").children);
-  if (!items.length) $("library-status").textContent = "O catálogo não trouxe dados de gênero.";
-}
-
-function renderSections(all: Game[]) {
-  $("results").hidden = true; $("store-sections").hidden = false;
-  $("row-featured").replaceChildren(...featured(all).map(tile));
-  $("row-news").replaceChildren(...newest(all).slice(0, 12).map(tile));
-  $("row-cats").replaceChildren(...CATS.map((c) => {
-    const b = document.createElement("button"); b.type = "button"; b.className = "cat";
-    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${c.icon}</svg>`;
-    const l = document.createElement("span"); l.textContent = c.label; b.append(l);
-    b.addEventListener("click", () => { cat = c.label; renderStore(); });
-    return b;
-  }));
-  stagger($("row-featured").children); stagger($("row-cats").children); stagger($("row-news").children);
+  $("library-status").textContent = list.length ? "" :
+    ($<HTMLInputElement>("search").value.trim() ? "Nada encontrado para essa busca." : "Nenhum jogo por aqui ainda.");
+  const more = () => {
+    const next = currentList.slice(shown, shown + PAGE_N);
+    const first = shown === 0;
+    $("grid").append(...next.map(card));
+    if (first) stagger($("grid").children);
+    shown += next.length;
+    $("grid-more").hidden = shown >= currentList.length;
+  };
+  $<HTMLButtonElement>("grid-more").onclick = more;
+  more();
 }
 
 async function renderStore() {
   const seq = ++searchSeq;
-  $("chips").hidden = false;
-  document.querySelectorAll<HTMLElement>(".chip").forEach((c) => c.classList.toggle("on", c.dataset.f === chip));
+  $("rz-featured-wrap").hidden = true;
   try {
-    $("library-status").textContent = "";
+    $("library-status").textContent = storeAll ? "" : "Carregando…";
     storeAll ??= await api.catalog.list("");
     if (seq !== searchSeq) return;
-    const filtered = !!$<HTMLInputElement>("search").value.trim() || chip !== "all" || !!cat;
-    if (resultsMode === "cats" && !filtered) return showCatList();
-    if (filtered) return showResults(applyFilters(storeAll), cat ? `Categoria: ${cat}` : "Resultados", true);
-    if (resultsMode === "featured") return showResults(featured(storeAll), "Em destaque", true);
-    if (resultsMode === "news") return showResults(newest(storeAll), "Novidades", true);
-    renderSections(storeAll);
+    // saber o que a conta possui (botão Jogar x Adquirir), sem travar a loja
+    if (signedIn && !mineCache && !mineWanted) {
+      mineWanted = true;
+      void api.library.list().then((l) => { mineCache = l; mineAt = Date.now(); if (libMode === "catalog") void renderStore(); }).catch(() => undefined);
+    }
+    paintStoreChips(storeAll);
+    const q = $<HTMLInputElement>("search").value.trim();
+    const games = applyFilters(storeAll);
+    // carrossel de destaque: favoritos primeiro, depois a lista atual (some na busca)
+    if (!q) {
+      const seen = new Set<string>(); const feat: Game[] = [];
+      for (const g of [...loadFavs(), ...games]) if (!seen.has(g.id)) { seen.add(g.id); feat.push(g); }
+      const top = feat.filter((g) => g.imageUrl).slice(0, 6);
+      if (top.length) {
+        $("row-featured").replaceChildren(...top.map(featuredCard));
+        $("rz-featured-wrap").hidden = false;
+        stagger($("row-featured").children);
+      }
+    }
+    const title = q ? "Resultados" : chip === "favs" ? "Favoritos" : genre ?? (chip === "free" ? "Jogos gratuitos" : "Todos os jogos");
+    showGrid(games, title, storeCard);
   } catch (e) {
     if (seq !== searchSeq) return;
-    $("store-sections").hidden = true; $("results").hidden = false; $("grid").replaceChildren(); $("grid-more").hidden = true;
+    $("grid").replaceChildren(); $("grid-more").hidden = true;
     $("library-status").textContent = `Não foi possível carregar o catálogo: ${cleanError(e)}`;
   }
 }
 async function renderMine() {
   const seq = ++searchSeq;
+  $("rz-featured-wrap").hidden = true;
+  paintLibChips();
   if (!signedIn) {
-    $("chips").hidden = true; $("store-sections").hidden = true; $("results").hidden = false; $("grid").replaceChildren();
-    $("results-back").hidden = true; $("results-title").textContent = "";
+    $("grid").replaceChildren(); $("grid-more").hidden = true;
+    $("results-title").textContent = "Biblioteca"; $("results-count").textContent = "";
     $("library-status").textContent = "Entre na sua conta NVIDIA (aba Conta) para ver a sua biblioteca.";
     return;
   }
-  $("chips").hidden = true; $("store-sections").hidden = true;
-  $("results-back").hidden = true; $("results-title").textContent = "";
-  $("library-status").textContent = "Carregando…";
+  $("library-status").textContent = mineCache ? "" : "Carregando…";
   try {
     if (!mineCache) { mineCache = await api.library.list(); mineAt = Date.now(); }
     else if (Date.now() - mineAt > MINE_FRESH_MS) {
-      // mostra o que já tem e confere a lista de novo (jogos recém-sincronizados aparecem sozinhos)
       mineAt = Date.now();
       void api.library.list().then((l) => { const grew = l.length !== mineCache?.length; mineCache = l; if (grew && libMode === "mine" && seq === searchSeq) void renderMine(); }).catch(() => undefined);
     }
     if (seq !== searchSeq) return;
     const q = $<HTMLInputElement>("search").value.trim().toLowerCase();
-    const games = mineCache.filter((g) => !q || `${g.title} ${g.store}`.toLowerCase().includes(q));
-    showResults(games, q ? `${games.length} de ${mineCache.length} jogos` : `${mineCache.length} jogos na sua biblioteca`, false);
-    if (!games.length) $("library-status").textContent = q ? "Nenhum jogo encontrado." : "Nenhum jogo na sua biblioteca ainda. Vincule suas lojas em Configurações → Sobre → Contas de jogos e sincronize.";
+    const base = libChip === "favs" ? mineCache.filter(isFav) : mineCache;
+    const games = base.filter((g) => !q || `${g.title} ${g.store}`.toLowerCase().includes(q));
+    showGrid(games, "Biblioteca", libCard);
+    if (!games.length) $("library-status").textContent = q ? "Nada encontrado para essa busca."
+      : libChip === "favs" ? "Nenhum favorito ainda. Clique com o botão direito num jogo para favoritar."
+      : "Nenhum jogo nas contas conectadas. Vincule suas lojas em Configurações → Sobre → Contas de jogos e sincronize.";
   } catch (e) {
-    if (seq === searchSeq) { $("results").hidden = false; $("library-status").textContent = `Não foi possível carregar a biblioteca: ${cleanError(e)}`; }
+    if (seq === searchSeq) { $("library-status").textContent = `Não foi possível carregar a biblioteca: ${cleanError(e)}`; }
   }
 }
 function loadLibrary(_query?: string) { return libMode === "mine" ? renderMine() : renderStore(); }
@@ -405,8 +517,8 @@ function setPage(p: Page) {
     return;
   }
   libMode = p === "lib" ? "mine" : "catalog";
-  if (changed) { $<HTMLInputElement>("search").value = ""; chip = "all"; cat = undefined; resultsMode = undefined; }
-  $("grid-title").textContent = p === "lib" ? "Minha biblioteca" : "Loja";
+  if (changed) { $<HTMLInputElement>("search").value = ""; chip = "all"; genre = undefined; libChip = "all"; }
+  $("grid-title").textContent = p === "lib" ? "Biblioteca" : "Ryzen Store";
   $("store-scroll").scrollTop = 0;
   void loadLibrary();
 }
@@ -561,15 +673,10 @@ try {
 } catch { /* sem Battery API */ }
 $<HTMLInputElement>("search").addEventListener("input", () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { resultsMode = undefined; if (!$<HTMLInputElement>("search").value.trim()) cat = undefined; void loadLibrary(); }, 250);
+  searchTimer = setTimeout(() => { void loadLibrary(); }, 250);
 });
-document.querySelectorAll<HTMLElement>(".chip").forEach((c) => c.addEventListener("click", () => { chip = c.dataset.f as Chip; resultsMode = undefined; void renderStore(); }));
-$("results-back").addEventListener("click", () => { $<HTMLInputElement>("search").value = ""; chip = "all"; cat = undefined; resultsMode = undefined; void renderStore(); });
-document.querySelectorAll<HTMLElement>(".more2").forEach((m) => m.addEventListener("click", () => {
-  const k = m.dataset.more as "featured" | "news" | "cats";
-  resultsMode = k;
-  void renderStore();
-}));
+$("rz-back").addEventListener("click", () => setPage("home"));
+$("rz-grid-avatar").addEventListener("click", () => setPage("acc"));
 const playById = () => {
   const id = $<HTMLInputElement>("manual-id").value.trim();
   if (/^\d{1,12}$/.test(id)) { $<HTMLDialogElement>("settings").close(); void play(id, undefined); } else toast("Informe um ID numérico.");
