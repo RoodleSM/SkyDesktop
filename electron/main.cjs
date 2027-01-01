@@ -29,6 +29,17 @@ const wssAllowed = (raw) => {
 
 // Modo kiosk (RYZEN/ISO): janela sempre em tela cheia dentro do compositor (sway).
 const KIOSK = process.env.SKYPRO_KIOSK === "1";
+// Decode de vídeo por hardware no Linux mesmo fora da ISO (na ISO o
+// skyos-session já passa essas flags; repetir não faz mal). Sem isso o
+// Chromium pode cair para decode por software e o stream vira delay em
+// notebook fraco. Nunca usar --disable-gpu aqui pelo mesmo motivo.
+if (process.platform === "linux") {
+  try {
+    app.commandLine.appendSwitch("enable-features", "AcceleratedVideoDecodeLinux,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiIgnoreDriverChecks");
+    app.commandLine.appendSwitch("ignore-gpu-blocklist");
+    app.commandLine.appendSwitch("enable-zero-copy");
+  } catch { /* segue sem as flags */ }
+}
 // Renomeacao SKYPRO -> RYZEN (parte 5): a pasta de dados continua a antiga
 // "SKYPRO" de proposito, senao o productName novo criaria um perfil vazio e
 // o login (cofre safeStorage) e as preferencias (localStorage) sumiriam.

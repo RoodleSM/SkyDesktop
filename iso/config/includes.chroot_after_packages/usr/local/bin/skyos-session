@@ -25,10 +25,13 @@ done
 fails=0
 while true; do
 	extra=""
+	# Escada de fallback preservando o decode por hardware o máximo possível:
+	# --disable-gpu joga o decode de vídeo pra CPU e mata o desempenho em
+	# notebook fraco, então ele é o ÚLTIMO recurso (antes tenta sem sandbox).
 	if [ "$fails" -ge 4 ]; then
 		extra="--disable-gpu --no-sandbox"
 	elif [ "$fails" -ge 2 ]; then
-		extra="--disable-gpu"
+		extra="--no-sandbox"
 	fi
 	echo "--- iniciando $APP (falhas seguidas: $fails, extras: ${extra:-nenhum}) $(date) ---" >> "$LOG" 2>/dev/null
 	start=$(date +%s)
