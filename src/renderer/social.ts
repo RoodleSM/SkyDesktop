@@ -4,6 +4,9 @@
 // Parte 2: chat entre amigos (friendships/{pair}/msgs, igual ao mobile:
 // digitando/lido nos mapas typing/read do próprio users/{uid}, presença
 // seen renovada a cada 2 min). Feed/perfis/amigos já existiam.
+// Parte 3: chamada de voz entre amigos (calls/{pair}, mesmo protocolo do
+// mobile: offer/answer SDP completos sem trickle ICE, só STUN, sem TURN;
+// atender = status accepted + answer, recusar/desligar = apagar o doc).
 //
 // Como o mobile acessa (lib/session.dart + firestore.rules do Lunar-ui):
 //   * Projeto "ryzen-app-9647a", login ANÔNIMO (signInAnonymously).
@@ -58,7 +61,8 @@ const bridge = (): Bridge | undefined =>
   (window as unknown as { gfnDesktop?: Bridge }).gfnDesktop;
 
 class SocialError extends Error {
-  constructor(public kind: "config" | "auth" | "permission" | "network" | "other", message: string) { super(message); }
+  constructor(public kind: "config" | "auth" | "permission" | "network" | "other", message: string,
+    public status = 0) { super(message); }
 }
 
 // ---------- valores do Firestore REST ----------
@@ -113,14 +117,14 @@ async function httpJson(url: string, method: string, body?: unknown, form?: stri
   if (res.status >= 200 && res.status < 300) return data;
   const msg = String(data?.error?.message ?? data?.error?.status ?? "");
   if (/API_KEY|API key/i.test(msg))
-    throw new SocialError("config", "A chave pública do Firebase foi recusada (inválida ou restrita a outro app). Confira a apiKey do projeto.");
+    throw new SocialError("config", "A chave pública do Firebase foi recusada (inválida ou restrita a outro app). Confira a apiKey do projeto.", res.status);
   if (/OPERATION_NOT_ALLOWED|ADMIN_ONLY_OPERATION/i.test(msg))
-    throw new SocialError("config", "O login anônimo está desligado no Firebase. Ligue em Authentication → Sign-in method → Anonymous.");
+    throw new SocialError("config", "O login anônimo está desligado no Firebase. Ligue em Authentication → Sign-in method → Anonymous.", res.status);
   if (res.status === 401 || /UNAUTHENTICATED/i.test(msg))
-    throw new SocialError("auth", "A sessão da comunidade expirou. Tente de novo.");
+    throw new SocialError("auth", "A sessão da comunidade expirou. Tente de novo.", res.status);
   if (res.status === 403 || /PERMISSION_DENIED/i.test(msg))
-    throw new SocialError("permission", "O Firebase recusou a operação (permissão). As regras do Firestore podem ter mudado.");
-  throw new SocialError("other", `O Firebase respondeu com erro (${res.status}). Tente de novo em instantes.`);
+    throw new SocialError("permission", "O Firebase recusou a operação (permissão). As regras do Firestore podem ter mudado.", res.status);
+  throw new SocialError("other", `O Firebase respondeu com erro (${res.status}). Tente de novo em instantes.`, res.status);
 }
 
 async function saveRefresh(refreshToken: string, uid: string): Promise<void> {
@@ -207,7 +211,7 @@ async function getDoc(path: string, mask: string[]): Promise<Doc | null> {
     const data = await httpJson(`${FS_BASE}/${path}?${qs}`, "GET");
     return data?.name ? docOf(data) : null;
   } catch (e) {
-    if (e instanceof SocialError && e.kind === "other") return null; // 404: documento não existe
+    if (e instanceof SocialError && e.status === 404) return null; // documento não existe
     throw e;
   }
 }
@@ -217,6 +221,16 @@ async function patchDoc(path: string, fields: Record<string, FsValue>, mask: str
   await httpJson(`${FS_BASE}/${path}?${qs}`, "PATCH", { fields });
 }
 const strArr = (xs: string[]): FsValue => ({ arrayValue: { values: xs.map((x) => ({ stringValue: x })) } });
+
+/** Apaga um documento (recusar/desligar chamada no mobile = delete). 404 é sucesso: já não existe. */
+async function deleteDoc(path: string): Promise<void> {
+  try {
+    await httpJson(`${FS_BASE}/${path}`, "DELETE");
+  } catch (e) {
+    if (e instanceof SocialError && e.status === 404) return;
+    throw e;
+  }
+}
 
 const FS_DOC_PREFIX = `projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
 
@@ -466,9 +480,11 @@ let chatDraft = ""; // rascunho sobrevive a refresh/polling da conversa
 let chatReply: { name: string; text: string } | null = null;
 let chatImgB64 = "";
 const unreadCache = new Map<string, number>(); // badge de não lidas por amigo
+let lastSocialOpts: SocialOpts | null = null; // toast/nome p/ a chamada fora da página social
 let unreadCacheAt = 0;
 
 export async function renderSocialPage(kind: SocialKind, opts: SocialOpts, force = false): Promise<void> {
+  lastSocialOpts = opts;
   const mine = ++seq;
   stopChatPolling(); // renderChat religa o polling se a conversa continuar aberta
   if (openChat && kind !== chatKind) {
@@ -490,6 +506,7 @@ export async function renderSocialPage(kind: SocialKind, opts: SocialOpts, force
     state.replaceChildren();
     body.removeAttribute("aria-busy");
     startSocialPresence();
+    startSocialCalls(); // escuta chamadas recebidas (só depois da 1ª autenticação)
     void touchSeen(); // presença fresca ao abrir a página (throttle interno)
     if (openChat) {
       if (linkState(b, openChat).state === "accepted") {
@@ -991,7 +1008,7 @@ function personRow(opts: SocialOpts, b: Bundle, uid: string, mine: number, kind:
     const n = unreadCache.get(uid) ?? 0;
     unread.textContent = n >= 30 ? "30+ novas" : `${n} ${n === 1 ? "nova" : "novas"}`;
     unread.hidden = n <= 0;
-    row.append(unread, messageBtn(kind, opts, uid));
+    row.append(unread, callBtn(opts, b, uid), messageBtn(kind, opts, uid));
   } else {
     row.append(friendAction(opts, b, uid, mine, kind));
   }
@@ -1150,7 +1167,8 @@ async function renderChat(kind: SocialKind, opts: SocialOpts, b: Bundle, other: 
   const statusEl = el("small", "rz-soc-chat-status", "…");
   whoBtn.append(el("b", "", name), statusEl);
   whoBtn.addEventListener("click", goProfile);
-  head.append(avatarBtn(b, other, name, goProfile), whoBtn, el("span", "rz-soc-badge on", "Amigo"));
+  head.append(avatarBtn(b, other, name, goProfile), whoBtn, callBtn(opts, b, other),
+    el("span", "rz-soc-badge on", "Amigo"));
 
   const list = el("div", "rz-soc-chat-list");
   list.setAttribute("role", "log");
@@ -1523,7 +1541,7 @@ async function renderProfile(kind: SocialKind, opts: SocialOpts, b: Bundle, uid:
   if (bio) who.append(el("p", "rz-soc-bio", bio));
   idRow.append(avatarBtn(b, uid, name, () => undefined, true), who, friendAction(opts, b, uid, mine, kind));
   if (uid !== b.me && linkState(b, uid).state === "accepted")
-    idRow.append(messageBtn(kind, opts, uid, true));
+    idRow.append(callBtn(opts, b, uid), messageBtn(kind, opts, uid, true));
   hero.append(banner, idRow);
   const postsBox = el("div", "rz-soc-feed");
   postsBox.append(el("p", "rz-soc-empty", "Carregando posts…"));
@@ -1544,4 +1562,736 @@ async function renderProfile(kind: SocialKind, opts: SocialOpts, b: Bundle, uid:
     if (mine === seq) postsBox.replaceChildren(el("p", "rz-soc-empty",
       e instanceof SocialError ? e.message : "Não foi possível carregar os posts."));
   }
+}
+
+// ---------- Chamada de voz entre amigos (parte 3) ----------
+// Mesmo protocolo do mobile (lib/data/calls.dart + CallEngine.kt):
+//   * Sinalização no Firestore, coleção calls, doc id = pair ordenado
+//     uidA_uidB (o mesmo da amizade). Campos: users [ordenado], from, to,
+//     name, sid "{me}-{millis}", status "ringing", offer = SDP completo
+//     (string), at = serverTimestamp.
+//   * Atender: update status "accepted" + answer = SDP completo.
+//     Recusar/desligar/cancelar: apagar o documento.
+//   * Sem trickle ICE: espera o ICE gathering completar (ou 3 s) antes de
+//     publicar offer/answer, com os candidatos embutidos no SDP.
+//   * Só STUN (stun.l.google.com:19302), sem TURN — igual ao mobile. Em
+//     redes com NAT restrito a conexão direta pode falhar; a tela diz isso
+//     honestamente em vez de fingir que conectou.
+//   * Receber: polling leve de calls where users arrayContains me; toca se
+//     to == me, status ringing, at < 90 s e sid novo (sid já recusado,
+//     encerrado ou perdido nunca toca de novo).
+//   * Timeouts iguais aos do mobile: 40 s chamando, 45 s tocando,
+//     25 s conectando (faixa 20–30 s do mobile).
+//   * Só áudio (o mobile é só voz): getUserMedia audio, sem vídeo.
+// Sem listener no REST: polling do doc a cada 1,8 s durante a chamada
+// (answer, cancelamento e desligamento do outro lado) e a cada 4,5 s
+// para chamada recebida, só depois da primeira autenticação social —
+// quem nunca abriu a Comunidade não ganha conta anônima por causa disto
+// (mesmo desenho da presença).
+const CALL_STUN = "stun:stun.l.google.com:19302";
+const CALL_FIELDS = ["users", "from", "to", "name", "sid", "status", "offer", "answer", "at"];
+
+type CallPhase = "calling" | "ringing" | "connecting" | "connected" | "ended";
+interface CallState {
+  phase: CallPhase;
+  pair: string;
+  other: string;
+  otherName: string;
+  sid: string;
+  outgoing: boolean;
+  pc: RTCPeerConnection | null;
+  local: MediaStream | null;
+  audio: HTMLAudioElement | null;
+  offerSdp: string; // chamada recebida: offer publicado pelo outro lado
+  answerApplied: boolean;
+  muted: boolean;
+  connectedAt: number;
+  statusText: string;
+  color: number;
+  hasDoc: boolean; // existe calls/{pair} desta chamada (criado por mim ou pelo outro)
+  ended: boolean;
+  pollBusy: boolean;
+  pollTimer: number;
+  timeoutTimer: number;
+  tickTimer: number;
+  dismissTimer: number;
+  discTimer: number;
+}
+let callState: CallState | null = null;
+let callWatcherTimer = 0;
+let callWatcherBusy = false;
+const handledCallSids = new Set<string>(); // recusado/encerrado/perdido: não toca de novo
+const pendingCallDeletes = new Map<string, Promise<void>>();
+
+function rememberCallSid(sid: string): void {
+  if (!sid) return;
+  handledCallSids.add(sid);
+  while (handledCallSids.size > 50) {
+    const oldest = handledCallSids.values().next().value;
+    if (oldest === undefined) break;
+    handledCallSids.delete(oldest);
+  }
+}
+
+function newCallState(partial: Partial<CallState> & Pick<CallState, "phase" | "pair" | "other" | "otherName" | "sid" | "outgoing">): CallState {
+  return {
+    pc: null, local: null, audio: null, offerSdp: "", answerApplied: false,
+    muted: false, connectedAt: 0, statusText: "", color: 0, hasDoc: false,
+    ended: false, pollBusy: false, pollTimer: 0, timeoutTimer: 0,
+    tickTimer: 0, dismissTimer: 0, discTimer: 0, ...partial,
+  };
+}
+
+/** Limpa o card de chamada encerrada para a próxima chamada poder entrar. */
+function clearEndedCall(): void {
+  if (callState?.ended) {
+    if (callState.dismissTimer) window.clearTimeout(callState.dismissTimer);
+    callState = null;
+    removeCallOverlay();
+  }
+}
+
+// ----- toque (WebAudio, sem arquivo externo) -----
+let ringCtx: AudioContext | null = null;
+let ringGain: GainNode | null = null;
+let ringTimer = 0;
+function ringBeep(freq: number, at: number, dur: number, vol: number): void {
+  if (!ringCtx || !ringGain) return;
+  const osc = ringCtx.createOscillator();
+  const gain = ringCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(vol, at + 0.02);
+  gain.gain.setValueAtTime(vol, Math.max(at + 0.02, at + dur - 0.03));
+  gain.gain.linearRampToValueAtTime(0, at + dur);
+  osc.connect(gain);
+  gain.connect(ringGain);
+  osc.start(at);
+  osc.stop(at + dur + 0.05);
+}
+/** Toque de chamada recebida ("in") ou tom de chamando baixinho ("out"). */
+function startRing(kind: "in" | "out"): void {
+  stopRing();
+  try {
+    ringCtx = ringCtx ?? new AudioContext();
+    void ringCtx.resume().catch(() => undefined);
+    ringGain = ringCtx.createGain();
+    ringGain.gain.value = 1;
+    ringGain.connect(ringCtx.destination);
+  } catch { return; } // sem WebAudio a chamada continua, só sem toque
+  const play = (): void => {
+    if (!ringCtx || !ringGain) return;
+    const t = ringCtx.currentTime + 0.03;
+    if (kind === "in") {
+      ringBeep(880, t, 0.28, 0.12);
+      ringBeep(660, t + 0.34, 0.28, 0.12);
+      ringBeep(880, t + 0.68, 0.28, 0.12);
+    } else {
+      ringBeep(440, t, 0.9, 0.04);
+    }
+  };
+  play();
+  ringTimer = window.setInterval(play, kind === "in" ? 2_000 : 3_000);
+}
+function stopRing(): void {
+  if (ringTimer) { window.clearInterval(ringTimer); ringTimer = 0; }
+  if (ringGain) {
+    try { ringGain.disconnect(); } catch { /* já desconectado */ }
+    ringGain = null; // corta na hora qualquer beep já agendado
+  }
+}
+
+// ----- overlay global da chamada (fora da página social também) -----
+function removeCallOverlay(): void {
+  document.getElementById("rz-soc-call-overlay")?.remove();
+}
+const fmtCallDur = (ms: number): string => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+};
+const callStatusLabel = (st: CallState): string =>
+  st.phase === "connected" && st.connectedAt
+    ? `${st.statusText} · ${fmtCallDur(Date.now() - st.connectedAt)}`
+    : st.statusText;
+
+function setCallStatus(st: CallState, text: string): void {
+  st.statusText = text;
+  if (callState !== st) return;
+  const node = document.querySelector(".rz-soc-call-status");
+  if (node) node.textContent = callStatusLabel(st);
+}
+
+function paintCall(focusFirst = false): void {
+  const st = callState;
+  if (!st) { removeCallOverlay(); return; }
+  let overlay = document.getElementById("rz-soc-call-overlay");
+  if (!overlay) {
+    overlay = el("div", "rz-soc-call-overlay");
+    overlay.id = "rz-soc-call-overlay";
+    document.body.append(overlay);
+  }
+  // Preserva o foco (teclado/controle) ao redesenhar na troca de fase.
+  const prevAction = (document.activeElement as HTMLElement | null)?.dataset?.callAction;
+  const card = el("section", "rz-soc-call-card");
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", `Chamada de voz com ${st.otherName}`);
+  const av = el("div", `rz-soc-call-av${st.phase === "ringing" || st.phase === "calling" ? " pulse" : ""}`);
+  av.style.background = AVATAR_COLORS[Math.abs(st.color) % AVATAR_COLORS.length];
+  av.append(el("b", "", (st.otherName.trim()[0] ?? "?").toUpperCase()));
+  const img = el("img"); img.alt = ""; img.hidden = true;
+  img.addEventListener("error", () => { img.hidden = true; });
+  av.append(img);
+  void loadPhoto(st.other, img);
+  const name = el("h3", "rz-soc-call-name", st.otherName);
+  const status = el("p", "rz-soc-call-status", callStatusLabel(st));
+  status.setAttribute("aria-live", "polite");
+  const actions = el("div", "rz-soc-call-actions");
+  const mkBtn = (action: string, cls: string, text: string, onClick: () => void): HTMLButtonElement => {
+    const btn = el("button", `rz-soc-call-act ${cls} rz-soc-focus`, text);
+    btn.type = "button";
+    btn.dataset.callAction = action;
+    btn.addEventListener("click", onClick);
+    return btn;
+  };
+  if (st.phase === "ringing") {
+    actions.append(
+      mkBtn("accept", "accept", "Atender", () => { void answerCall(st); }),
+      mkBtn("decline", "decline", "Recusar", () => declineCall(st)),
+    );
+  } else if (st.phase === "ended") {
+    actions.append(mkBtn("close", "ghost", "Fechar", () => {
+      if (callState === st) { clearEndedCall(); }
+    }));
+  } else {
+    const mute = mkBtn("mute", "ghost", st.muted ? "Ativar microfone" : "Silenciar", () => {
+      st.muted = !st.muted;
+      st.local?.getAudioTracks().forEach((t) => { t.enabled = !st.muted; });
+      mute.textContent = st.muted ? "Ativar microfone" : "Silenciar";
+      mute.setAttribute("aria-pressed", String(st.muted));
+    });
+    mute.setAttribute("aria-pressed", String(st.muted));
+    mute.disabled = !st.local;
+    actions.append(mute, mkBtn("hangup", "decline", "Desligar", () => hangupCall(st)));
+  }
+  card.append(av, name, status, actions);
+  overlay.replaceChildren(card);
+  const target = prevAction
+    ? actions.querySelector<HTMLButtonElement>(`[data-call-action="${prevAction}"]`)
+    : null;
+  if (target && !target.disabled) target.focus();
+  else if (focusFirst) actions.querySelector("button")?.focus();
+}
+
+// ----- encerramento e limpeza (todos os caminhos passam por aqui) -----
+/**
+ * Apaga calls/{pair} só se o doc ainda for desta chamada (sid confere):
+ * se o outro lado já começou outra chamada no mesmo par, não apaga a dele.
+ * Registra a promise para uma religação imediata esperar o delete terminar
+ * (senão o delete atrasado apagaria a chamada nova).
+ */
+function deleteCallDoc(pair: string, sid: string): Promise<void> {
+  const pending = pendingCallDeletes.get(pair);
+  if (pending) return pending;
+  const p = (async (): Promise<void> => {
+    try {
+      const uid = await ensureAuth();
+      if (!pair.split("_").includes(uid)) return; // sessão trocou: não é mais meu doc
+      let shouldDelete = true;
+      try {
+        const d = await getDoc(`calls/${pair}`, ["sid"]);
+        if (!d) shouldDelete = false;
+        else if (sid && sVal(d, "sid") !== sid) shouldDelete = false;
+      } catch { /* leitura inconclusiva: tenta apagar mesmo assim (é meu encerramento) */ }
+      if (shouldDelete) await deleteDoc(`calls/${pair}`);
+    } catch { /* best-effort: doc velho expira e o outro lado tem timeout */ }
+  })();
+  pendingCallDeletes.set(pair, p);
+  void p.finally(() => {
+    if (pendingCallDeletes.get(pair) === p) pendingCallDeletes.delete(pair);
+  });
+  return p;
+}
+
+function endCall(st: CallState, message: string,
+  opts: { deleteDoc?: boolean; dismissMs?: number } = {}): void {
+  if (st.ended) return;
+  st.ended = true;
+  st.phase = "ended";
+  st.statusText = message;
+  rememberCallSid(st.sid);
+  stopRing();
+  if (st.pollTimer) { window.clearInterval(st.pollTimer); st.pollTimer = 0; }
+  if (st.timeoutTimer) { window.clearTimeout(st.timeoutTimer); st.timeoutTimer = 0; }
+  if (st.tickTimer) { window.clearInterval(st.tickTimer); st.tickTimer = 0; }
+  if (st.discTimer) { window.clearTimeout(st.discTimer); st.discTimer = 0; }
+  if (st.local) { st.local.getTracks().forEach((t) => t.stop()); st.local = null; }
+  if (st.pc) {
+    st.pc.oniceconnectionstatechange = null;
+    st.pc.ontrack = null;
+    try { st.pc.close(); } catch { /* já fechado */ }
+    st.pc = null;
+  }
+  if (st.audio) {
+    st.audio.pause();
+    st.audio.srcObject = null;
+    st.audio.remove();
+    st.audio = null;
+  }
+  if (opts.deleteDoc && st.hasDoc) void deleteCallDoc(st.pair, st.sid);
+  if (callState !== st) return;
+  const dismissMs = opts.dismissMs ?? 4_000;
+  if (dismissMs <= 0) {
+    callState = null;
+    removeCallOverlay();
+    return;
+  }
+  paintCall();
+  st.dismissTimer = window.setTimeout(() => {
+    if (callState === st) { callState = null; removeCallOverlay(); }
+  }, dismissMs);
+}
+
+function declineCall(st: CallState): void {
+  // Recusar no mobile = apagar o doc; o outro lado vê "recusada".
+  endCall(st, "Chamada recusada.", { deleteDoc: true, dismissMs: 0 });
+}
+function hangupCall(st: CallState): void {
+  const message = st.phase === "calling" ? "Chamada cancelada." : "Chamada encerrada.";
+  endCall(st, message, { deleteDoc: true, dismissMs: 2_500 });
+}
+
+// ----- microfone e peer connection -----
+async function getMic(): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia)
+    throw new Error("Este aparelho não expôs microfone para o app. Confira o microfone nas configurações do sistema.");
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+  } catch (e) {
+    const name = (e as DOMException | null)?.name ?? "";
+    if (name === "NotAllowedError" || name === "SecurityError")
+      throw new Error("Permissão do microfone negada. Libere o microfone para o RYZEN nas configurações do sistema e tente de novo.");
+    if (name === "NotFoundError" || name === "OverconstrainedError")
+      throw new Error("Nenhum microfone foi encontrado neste aparelho.");
+    if (name === "NotReadableError")
+      throw new Error("O microfone está ocupado ou indisponível agora. Feche o outro app que está usando e tente de novo.");
+    throw new Error("Não foi possível abrir o microfone.");
+  }
+}
+
+/** Sem trickle ICE (igual ao mobile): espera gathering completo ou 3 s. */
+function waitIceGathering(pc: RTCPeerConnection): Promise<void> {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      window.clearTimeout(timer);
+      pc.removeEventListener("icegatheringstatechange", check);
+      resolve();
+    };
+    const check = (): void => { if (pc.iceGatheringState === "complete") done(); };
+    const timer = window.setTimeout(done, 3_000);
+    pc.addEventListener("icegatheringstatechange", check);
+  });
+}
+
+function onCallConnected(st: CallState): void {
+  if (st.ended) return;
+  if (!st.connectedAt) st.connectedAt = Date.now();
+  st.phase = "connected";
+  stopRing();
+  if (st.timeoutTimer) { window.clearTimeout(st.timeoutTimer); st.timeoutTimer = 0; }
+  if (st.discTimer) { window.clearTimeout(st.discTimer); st.discTimer = 0; }
+  setCallStatus(st, "Em chamada");
+  paintCall();
+  if (!st.tickTimer) {
+    st.tickTimer = window.setInterval(() => {
+      if (!st.ended && callState === st) setCallStatus(st, st.statusText);
+    }, 1_000);
+  }
+}
+
+const CALL_FAIL_MSG = "A chamada falhou ao conectar. Sem servidor TURN (igual ao app), " +
+  "algumas redes com NAT restrito não conseguem ligar direto — tente outra rede ou Wi-Fi.";
+
+function setupPeer(st: CallState, local: MediaStream): RTCPeerConnection {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: CALL_STUN }] });
+  st.pc = pc;
+  st.local = local;
+  for (const track of local.getTracks()) pc.addTrack(track, local);
+  const audio = el("audio", "rz-soc-call-audio");
+  audio.autoplay = true;
+  audio.hidden = true;
+  document.body.append(audio);
+  st.audio = audio;
+  pc.ontrack = (ev) => {
+    const stream = ev.streams[0];
+    if (stream && st.audio) {
+      st.audio.srcObject = stream;
+      void st.audio.play().catch(() => undefined);
+    }
+  };
+  pc.oniceconnectionstatechange = () => {
+    if (st.ended || callState !== st) return;
+    const ice = pc.iceConnectionState;
+    if (ice === "connected" || ice === "completed") {
+      onCallConnected(st);
+    } else if (ice === "disconnected" && st.phase === "connected") {
+      setCallStatus(st, "Conexão instável… tentando recuperar");
+      if (!st.discTimer) {
+        st.discTimer = window.setTimeout(() => {
+          st.discTimer = 0;
+          if (!st.ended && st.phase === "connected")
+            endCall(st, "A chamada caiu (conexão perdida).", { deleteDoc: true, dismissMs: 4_500 });
+        }, 15_000);
+      }
+    } else if (ice === "failed") {
+      endCall(st, CALL_FAIL_MSG, { deleteDoc: true, dismissMs: 6_500 });
+    }
+  };
+  return pc;
+}
+
+// ----- timeouts (iguais aos do mobile) -----
+function armCallingTimeout(st: CallState): void {
+  if (st.timeoutTimer) window.clearTimeout(st.timeoutTimer);
+  st.timeoutTimer = window.setTimeout(() => {
+    st.timeoutTimer = 0;
+    if (!st.ended && st.phase === "calling")
+      endCall(st, `Sem resposta de ${st.otherName}.`, { deleteDoc: true, dismissMs: 4_000 });
+  }, 40_000);
+}
+function armConnectingTimeout(st: CallState): void {
+  if (st.timeoutTimer) window.clearTimeout(st.timeoutTimer);
+  st.timeoutTimer = window.setTimeout(() => {
+    st.timeoutTimer = 0;
+    if (!st.ended && st.phase === "connecting")
+      endCall(st, CALL_FAIL_MSG, { deleteDoc: true, dismissMs: 6_500 });
+  }, 25_000);
+}
+
+// ----- polling do doc durante a chamada -----
+function startCallPolling(st: CallState): void {
+  if (st.pollTimer) return;
+  st.pollTimer = window.setInterval(() => { void pollCallDoc(st); }, 1_800);
+}
+
+async function pollCallDoc(st: CallState): Promise<void> {
+  if (st.ended || st.pollBusy) return;
+  st.pollBusy = true;
+  try {
+    await ensureAuth(); // renova o token se a chamada durar
+    if (st.ended) return;
+    const d = await getDoc(`calls/${st.pair}`, CALL_FIELDS);
+    if (st.ended) return;
+    if (!d) {
+      // O outro lado apagou o doc: recusou, cancelou ou desligou.
+      const message = st.phase === "ringing" ? `${st.otherName} cancelou a chamada.`
+        : st.phase === "calling" ? `${st.otherName} recusou a chamada.`
+        : st.phase === "connected" ? `${st.otherName} encerrou a chamada.`
+        : "A chamada foi encerrada pelo outro lado.";
+      endCall(st, message, { dismissMs: 3_500 });
+      return;
+    }
+    if (sVal(d, "sid") !== st.sid) {
+      // Doc substituído por outra chamada do mesmo par: encerra sem apagar.
+      endCall(st, "A chamada foi encerrada.", { dismissMs: 3_000 });
+      return;
+    }
+    if (!st.outgoing && st.phase === "ringing" && sVal(d, "status") === "accepted") {
+      endCall(st, "Esta chamada já foi atendida em outro aparelho.", { dismissMs: 3_500 });
+      return;
+    }
+    if (st.outgoing && !st.answerApplied && sVal(d, "status") === "accepted" && sVal(d, "answer")) {
+      st.answerApplied = true;
+      stopRing();
+      st.phase = "connecting";
+      setCallStatus(st, "Conectando…");
+      paintCall();
+      armConnectingTimeout(st);
+      try {
+        await st.pc?.setRemoteDescription({ type: "answer", sdp: sVal(d, "answer") });
+      } catch {
+        endCall(st, "Não foi possível conectar (resposta inválida do outro aparelho).",
+          { deleteDoc: true, dismissMs: 5_000 });
+      }
+    }
+  } catch {
+    // Rede instável: o próximo polling tenta de novo; os timeouts protegem.
+  } finally {
+    st.pollBusy = false;
+  }
+}
+
+// ----- ligar -----
+function callBtn(opts: SocialOpts, b: Bundle, uid: string): HTMLButtonElement {
+  const btn = el("button", "rz-soc-mini rz-soc-call-btn rz-soc-focus", "Ligar");
+  btn.type = "button";
+  btn.title = `Ligar por voz para ${userName(b, uid)}`;
+  btn.setAttribute("aria-label", `Ligar por voz para ${userName(b, uid)}`);
+  btn.addEventListener("click", () => { void startCall(opts, b, uid); });
+  return btn;
+}
+
+/** O que fazer com um calls/{pair} que já existe ao tentar ligar. */
+function existingCallVerdict(d: Doc, me: string): "incoming" | "busy" | "stale" {
+  const status = sVal(d, "status");
+  const at = tVal(d, "at");
+  const age = Date.now() - at;
+  if (status === "ringing") {
+    if (at > 0 && age < 90_000) return sVal(d, "to") === me ? "incoming" : "busy";
+    return "stale"; // tocando velho: o mobile já parou de tocar (90 s)
+  }
+  if (status === "accepted") {
+    // Sem heartbeat no protocolo não dá para saber se ainda está em chamada;
+    // só trata como velho depois de 6 h (doc esquecido de um crash).
+    return at > 0 && age < 6 * 3_600_000 ? "busy" : "stale";
+  }
+  return "stale";
+}
+
+async function startCall(opts: SocialOpts, b: Bundle, other: string): Promise<void> {
+  if (callState && !callState.ended) {
+    opts.toast(`Você já está em uma chamada com ${callState.otherName}.`);
+    return;
+  }
+  clearEndedCall();
+  lastSocialOpts = opts;
+  const pair = pairId(b.me, other);
+  const st = newCallState({
+    phase: "calling", pair, other, otherName: userName(b, other),
+    sid: `${b.me}-${Date.now()}`, outgoing: true,
+    statusText: "Preparando chamada…",
+    color: nVal(b.users.get(other) ?? { id: other, f: {} }, "color"),
+  });
+  callState = st;
+  paintCall(true);
+  try {
+    const uid = await ensureAuth();
+    if (st.ended) return;
+    if (uid !== b.me)
+      throw new Error("A sessão da comunidade mudou. Abra a conversa de novo para ligar.");
+    const pendingDelete = pendingCallDeletes.get(pair);
+    if (pendingDelete) await pendingDelete; // delete da chamada anterior termina antes
+    if (st.ended) return;
+    const existing = await getDoc(`calls/${pair}`, CALL_FIELDS);
+    if (st.ended) return;
+    if (existing) {
+      const verdict = existingCallVerdict(existing, b.me);
+      if (verdict === "incoming") {
+        endCall(st, `${st.otherName} já está te ligando — atenda pela chamada recebida.`,
+          { dismissMs: 2_500 });
+        void checkIncomingCalls();
+        return;
+      }
+      if (verdict === "busy") {
+        endCall(st, `Já existe uma chamada em andamento com ${st.otherName}.`,
+          { dismissMs: 4_000 });
+        return;
+      }
+      await deleteCallDoc(pair, sVal(existing, "sid")); // doc velho: apaga e recria
+      if (st.ended) return;
+    }
+    setCallStatus(st, "Abrindo microfone…");
+    const local = await getMic();
+    if (st.ended) { local.getTracks().forEach((t) => t.stop()); return; }
+    const pc = setupPeer(st, local);
+    setCallStatus(st, `Chamando ${st.otherName}…`);
+    paintCall();
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await waitIceGathering(pc);
+    if (st.ended) return;
+    const sdp = pc.localDescription?.sdp ?? "";
+    if (!sdp) throw new Error("Não foi possível preparar a chamada. Tente de novo.");
+    try {
+      await createDoc(`calls/${pair}`, {
+        users: strArr([b.me, other].sort()),
+        from: { stringValue: b.me },
+        to: { stringValue: other },
+        name: { stringValue: authorName(opts, b) },
+        sid: { stringValue: st.sid },
+        status: { stringValue: "ringing" },
+        offer: { stringValue: sdp },
+      });
+    } catch (e) {
+      // Corrida: o doc apareceu entre a leitura e a criação (ex.: ele ligou
+      // ao mesmo tempo). Relê e trata como chamada existente, sem apagar nada.
+      const now = await getDoc(`calls/${pair}`, CALL_FIELDS).catch(() => null);
+      if (now && sVal(now, "sid") !== st.sid) {
+        const verdict = existingCallVerdict(now, b.me);
+        if (verdict === "incoming") {
+          endCall(st, `${st.otherName} já está te ligando — atenda pela chamada recebida.`,
+            { dismissMs: 2_500 });
+          void checkIncomingCalls();
+          return;
+        }
+        if (verdict === "busy") {
+          endCall(st, `Já existe uma chamada em andamento com ${st.otherName}.`,
+            { dismissMs: 4_000 });
+          return;
+        }
+      }
+      throw e;
+    }
+    st.hasDoc = true;
+    if (st.ended) { void deleteCallDoc(pair, st.sid); return; } // desligou criando
+    startRing("out");
+    startCallPolling(st);
+    armCallingTimeout(st);
+  } catch (e) {
+    if (st.ended) return;
+    const message = e instanceof SocialError
+      ? e.kind === "permission"
+        ? "O Firebase recusou a chamada. Confira se vocês ainda são amigos no app."
+        : e.message
+      : e instanceof Error ? e.message : "Não foi possível ligar. Tente de novo.";
+    endCall(st, message, { deleteDoc: st.hasDoc, dismissMs: 5_500 });
+  }
+}
+
+// ----- atender -----
+async function answerCall(st: CallState): Promise<void> {
+  if (st.ended || st.phase !== "ringing") return;
+  stopRing();
+  st.phase = "connecting";
+  setCallStatus(st, "Conectando…");
+  paintCall();
+  try {
+    const uid = await ensureAuth();
+    if (st.ended) return;
+    if (!st.pair.split("_").includes(uid))
+      throw new Error("A sessão da comunidade mudou. Peça para ligarem de novo.");
+    setCallStatus(st, "Abrindo microfone…");
+    const local = await getMic();
+    if (st.ended) { local.getTracks().forEach((t) => t.stop()); return; }
+    const pc = setupPeer(st, local);
+    setCallStatus(st, "Conectando…");
+    paintCall();
+    await pc.setRemoteDescription({ type: "offer", sdp: st.offerSdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await waitIceGathering(pc);
+    if (st.ended) return;
+    const sdp = pc.localDescription?.sdp ?? "";
+    if (!sdp) throw new Error("Não foi possível preparar a resposta da chamada. Tente de novo.");
+    // Confirma que ainda é a mesma chamada antes de aceitar.
+    const d = await getDoc(`calls/${st.pair}`, ["sid", "status"]);
+    if (st.ended) return;
+    if (!d || sVal(d, "sid") !== st.sid) {
+      endCall(st, `${st.otherName} cancelou a chamada.`, { dismissMs: 3_000 });
+      return;
+    }
+    if (sVal(d, "status") === "accepted") {
+      endCall(st, "Esta chamada já foi atendida em outro aparelho.", { dismissMs: 3_500 });
+      return;
+    }
+    await patchDoc(`calls/${st.pair}`,
+      { status: { stringValue: "accepted" }, answer: { stringValue: sdp } },
+      ["status", "answer"], "&currentDocument.exists=true");
+    if (st.ended) { void deleteCallDoc(st.pair, st.sid); return; } // desligou aceitando
+    armConnectingTimeout(st);
+    // O polling já roda desde o toque e detecta o outro desligando.
+  } catch (e) {
+    if (st.ended) return;
+    const message = e instanceof SocialError
+      ? e.kind === "permission"
+        ? "O Firebase recusou atender a chamada. As regras podem ter mudado."
+        : e.message
+      : e instanceof Error ? e.message : "Não foi possível atender. Tente de novo.";
+    // Apaga o doc: para quem ligou, vira chamada recusada/encerrada.
+    endCall(st, message, { deleteDoc: true, dismissMs: 5_500 });
+  }
+}
+
+// ----- chamada recebida (polling global leve) -----
+/**
+ * Escuta chamada recebida a cada 4,5 s enquanto o app estiver aberto.
+ * O renderer chama uma vez na subida; antes da primeira visita à
+ * Comunidade/Amigos não há conta ainda e o tick não faz nada (não cria
+ * conta anônima de quem nunca abriu a comunidade). A página social
+ * também chama ao abrir, garantindo a escuta depois da autenticação.
+ */
+export function startSocialCalls(): void {
+  if (callWatcherTimer) return;
+  callWatcherTimer = window.setInterval(() => { void checkIncomingCalls(); }, 4_500);
+  void checkIncomingCalls();
+}
+
+async function checkIncomingCalls(): Promise<void> {
+  if (callWatcherBusy || !myUid) return;
+  if (callState && !callState.ended) return; // ocupado: não toca por cima
+  callWatcherBusy = true;
+  try {
+    const uid = await ensureAuth();
+    if (callState && !callState.ended) return;
+    const docs = await runQuery("calls", {
+      whereField: "users", whereOp: "ARRAY_CONTAINS", whereValue: uid,
+      limit: 10, select: CALL_FIELDS,
+    });
+    if (callState && !callState.ended) return;
+    const now = Date.now();
+    const doc = docs.find((d) => {
+      const from = sVal(d, "from");
+      const sid = sVal(d, "sid");
+      const at = tVal(d, "at");
+      return sVal(d, "to") === uid && !!from && from !== uid
+        && sVal(d, "status") === "ringing" && !!sid && !handledCallSids.has(sid)
+        && !!sVal(d, "offer") && at > 0 && now - at < 90_000
+        && d.id === pairId(uid, from);
+    });
+    if (doc) startIncomingCall(doc);
+  } catch {
+    // Rede/permissão: tenta de novo no próximo ciclo, sem quebrar a tela.
+  } finally {
+    callWatcherBusy = false;
+  }
+}
+
+function startIncomingCall(doc: Doc): void {
+  clearEndedCall();
+  const from = sVal(doc, "from");
+  const st = newCallState({
+    phase: "ringing", pair: doc.id, other: from,
+    otherName: sVal(doc, "name").trim() || userName(bundle ?? { me: myUid, posts: [], users: new Map(), links: [], following: new Set(), at: 0 }, from),
+    sid: sVal(doc, "sid"), outgoing: false,
+    offerSdp: sVal(doc, "offer"), hasDoc: true,
+    statusText: "Chamada de voz recebida",
+    color: bundle ? nVal(bundle.users.get(from) ?? { id: from, f: {} }, "color") : 0,
+  });
+  callState = st;
+  paintCall(true);
+  startRing("in");
+  startCallPolling(st); // detecta o outro cancelando enquanto toca
+  const at = tVal(doc, "at");
+  const ringMs = Math.max(5_000, Math.min(45_000, at + 90_000 - Date.now()));
+  st.timeoutTimer = window.setTimeout(() => {
+    st.timeoutTimer = 0;
+    if (!st.ended && st.phase === "ringing") {
+      // Não apaga o doc: quem ligou tem o próprio timeout de 40 s e apaga.
+      // O sid fica marcado e esta chamada não toca de novo.
+      endCall(st, `Chamada perdida de ${st.otherName}.`, { dismissMs: 4_000 });
+      lastSocialOpts?.toast(`Chamada perdida de ${st.otherName}.`);
+    }
+  }, ringMs);
+  // Nome/cor reais do perfil (o doc da chamada só traz o nome de quem ligou).
+  void getDoc(`users/${from}`, ["name", "color"]).then((d) => {
+    if (!d || st.ended || callState !== st) return;
+    const realName = sVal(d, "name").trim();
+    if (realName) st.otherName = realName;
+    st.color = nVal(d, "color");
+    const nameNode = document.querySelector(".rz-soc-call-name");
+    if (nameNode) nameNode.textContent = st.otherName;
+    const avNode = document.querySelector<HTMLElement>(".rz-soc-call-av");
+    if (avNode) {
+      avNode.style.background = AVATAR_COLORS[Math.abs(st.color) % AVATAR_COLORS.length];
+      const ini = avNode.querySelector("b");
+      if (ini) ini.textContent = (st.otherName.trim()[0] ?? "?").toUpperCase();
+    }
+  }).catch(() => undefined);
 }

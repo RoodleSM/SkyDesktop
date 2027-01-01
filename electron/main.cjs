@@ -434,8 +434,29 @@ else {
     startCtlSocket();
     // Sem chaveiro (gnome-keyring/kwallet) na ISO do RYZEN: guarda o token no cofre local em vez de falhar.
     if (KIOSK && process.platform === "linux") { try { safeStorage.setUsePlainTextEncryption(true); } catch { /* versão sem a API */ } }
-    // Só o necessário: mouse capturado, tela cheia e gamepad. Câmera/microfone/etc. negados.
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(["pointerLock", "fullscreen"].includes(permission)));
+    // Só o necessário: mouse capturado, tela cheia e gamepad. Câmera/etc. negados.
+    // Microfone (chamada de voz da Comunidade): só ÁUDIO, só na janela
+    // principal e só na origem do próprio app (file:). Qualquer outro
+    // conteúdo/janela, e qualquer pedido com vídeo, continua negado.
+    const isAppWindow = (wc) => !!win && !win.isDestroyed() && wc === win.webContents;
+    const micAllowed = (wc, details, allowUnspecified = false) => {
+      if (!isAppWindow(wc)) return false;
+      const url = String(details?.requestingUrl ?? wc.getURL() ?? "");
+      if (!url.startsWith("file:")) return false;
+      const types = details?.mediaTypes ?? (details?.mediaType ? [details.mediaType] : []);
+      // No check handler o tipo pode vir vazio; quem barra vídeo de verdade
+      // é o request handler abaixo, que sempre recebe os tipos pedidos.
+      if (!types.length) return allowUnspecified;
+      return types.includes("audio") && !types.includes("video");
+    };
+    session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+      if (permission === "media") return cb(micAllowed(wc, details));
+      return cb(["pointerLock", "fullscreen"].includes(permission));
+    });
+    session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => {
+      if (permission === "media") return micAllowed(wc, details, true);
+      return ["pointerLock", "fullscreen"].includes(permission);
+    });
     createWindow();
     initUpdater({ app, send, handle }); // atualização remota (GitHub Releases), em segundo plano
     app.on("activate", () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
