@@ -1277,9 +1277,9 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
         stats.textContent = `${s.width ?? "?"}x${s.height ?? "?"} @ ${Math.round(s.fps ?? 0)} fps\n${kbps} kbps · perdidos ${s.packetsLost}\njitter ${s.jitterMs?.toFixed(1) ?? "?"} ms`;
       }, 1000);
     };
-    // Teclado/mouse físicos (Bluetooth/USB) + toque, gamepad virtual e controles físicos.
+    // Teclado/mouse físicos (capture) + controle físico e teclado virtual (sem toque/gamepad virtual no PC).
     detach = attachCapture(stream, video, { toggleStats, toggleFullscreen() { api.toggleFullscreen?.(); /* no celular é sempre imersivo */ }, requestExit() { confirm.hidden = !confirm.hidden; } });
-    controls = attachMobileControls({ stream, surface: $("touch-surface"), padRoot: $("vpad-root"), keyboardRoot: $("kb-root"), kv: safeKV(), haptic: (ms) => api.vibrate(ms), onGuide: () => qm.toggle(), blocked: () => qm.isOpen });
+    controls = attachMobileControls({ stream, keyboardRoot: $("kb-root"), kv: safeKV(), haptic: (ms) => api.vibrate(ms), onGuide: () => qm.toggle(), blocked: () => qm.isOpen });
     const sync = () => {
       const p = controls!.prefs;
       $<HTMLInputElement>("opt-stretch").checked = p.stretch;

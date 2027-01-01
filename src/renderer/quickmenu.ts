@@ -1,8 +1,10 @@
 /**
- * Menu rápido (F1 / botão Guide), no layout do PS5: fundo com a arte do jogo, relógio, cinco cartões
- * (jogo, conquistas + temporizador, notificações, amigos, acessórios) e barra de 10 ícones embaixo.
- * Funciona dentro e fora do jogo e em navegador comum (só usa DOM, teclado, mouse, toque e Gamepad API).
- * Só desenha; o que cada botão faz vem de quem chama (`build`).
+ * Menu rápido (F1 / botão Guide) estilo console com a cara do RYZEN (parte 4):
+ * fundo com a arte do jogo, marca + relógio, cartões (jogo, conquistas +
+ * temporizador, notificações, acessórios) e barra de ícones embaixo.
+ * Navegação por controle, teclado e mouse (passar o mouse foca; ←/→ dá a volta
+ * na fileira). Só desenha; o que cada botão faz vem de quem chama (`build`) —
+ * nenhuma função muda aqui, só a cara (ryzen.css) e a navegação.
  */
 export interface QmPanel {
   cls: string;
@@ -66,7 +68,10 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
     if (dr) {
       const nr = Math.min(rows.length - 1, Math.max(0, pos.r + dr));
       focusAt(nr, Math.min(pos.c, rows[nr].length - 1));
-    } else focusAt(pos.r, pos.c + dc);
+    } else {
+      const n = rows[pos.r].length;
+      focusAt(pos.r, n ? (pos.c + dc + n) % n : 0); // ←/→ dá a volta na fileira, como nos consoles
+    }
   };
 
   function render() {
@@ -75,7 +80,7 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
     root.replaceChildren();
     const bgBox = el("div", "qm-bg");
     if (bg) { const img = el("img"); img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = bg; img.addEventListener("error", () => img.remove()); bgBox.append(img); }
-    root.append(bgBox, el("div", "qm-veil"), el("div", "qm-clock", clockText()));
+    root.append(bgBox, el("div", "qm-veil"), el("div", "qm-brand", "RYZEN"), el("div", "qm-clock", clockText()));
     const cardsBox = el("div", "qm-cards");
     const cardRow: HTMLButtonElement[] = [];
     for (const p of panels) {
@@ -87,12 +92,14 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
       if (isBox) {
         for (const b of Array.from(card.querySelectorAll<HTMLButtonElement>("button"))) {
           b.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(b) }; });
+          b.addEventListener("mouseenter", () => b.focus({ preventScroll: true }));
           cardRow.push(b);
         }
       } else {
         const btn = card as HTMLButtonElement;
         btn.addEventListener("click", () => { if (p.run) { close(); p.run(); } });
         btn.addEventListener("focus", () => { pos = { r: 0, c: cardRow.indexOf(btn) }; });
+        btn.addEventListener("mouseenter", () => btn.focus({ preventScroll: true }));
         cardRow.push(btn);
       }
       cardsBox.append(card);
@@ -123,10 +130,11 @@ export function createQuickMenu(root: HTMLElement, build: () => QmContent, hooks
         it.run();
       });
       b.addEventListener("focus", () => { const r = rows.findIndex((row) => row.includes(b)); if (r >= 0) pos = { r, c: rows[r].indexOf(b) }; });
+      b.addEventListener("mouseenter", () => b.focus({ preventScroll: true }));
       bar.append(b); itemRow.push(b);
     }
     rows.push(cardRow, itemRow);
-    root.append(cardsBox, bar, el("div", "qm-hint", "← → ↑ ↓ navegar  ·  Enter escolher  ·  Esc ou F1 fechar  ·  menu v2"));
+    root.append(cardsBox, bar, el("div", "qm-hint", "← → ↑ ↓ navegar  ·  Enter ou A escolher  ·  Esc, F1 ou B fechar"));
     focusAt(0, 0);
   }
 
