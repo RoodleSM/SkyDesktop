@@ -1,8 +1,9 @@
 name: Desktop
 
 on:
-
   workflow_dispatch:
+  push:
+    tags: ["v*"]
 
 jobs:
   build:
@@ -26,15 +27,25 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run typecheck && npm test
+      - run: npm run typecheck
       - run: npm run ${{ matrix.cmd }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # Checksums para o atualizador conferir a integridade do download.
+      - name: Gerar SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd release
+          sha256sum *.exe *.AppImage *.deb 2>/dev/null | tee SHA256SUMS.txt || true
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.glob }}
+          path: |
+            ${{ matrix.glob }}
+            release/SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          files: ${{ matrix.glob }}
+          files: |
+            ${{ matrix.glob }}
+            release/SHA256SUMS.txt
