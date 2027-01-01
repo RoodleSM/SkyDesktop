@@ -16,9 +16,9 @@ export function openSignupGuide(openExternal: (url: string) => Promise<void>): v
     "Toque em “Abrir site da NVIDIA”. Ele abre a página oficial da NVIDIA (en-us) no navegador do sistema.",
     "Escolha o plano Free, crie sua conta NVIDIA (e-mail e senha) e confirme o e-mail que eles enviam.",
     "Entre no GeForce NOW com essa conta e aceite os termos. É ali que a NVIDIA ativa o plano grátis.",
-    "Volte para o SKYPRO (F1 abre o menu; F2 minimiza o navegador) e toque em “Entrar com a NVIDIA”.",
+    "Volte para o RYZEN (F1 abre o menu; F2 minimiza o navegador) e toque em “Entrar com a NVIDIA”.",
   ]) steps.append(el("li", "", s));
-  const note = el("p", "wf-state", "O plano grátis tem fila de espera e sessões de 1 hora, e a disponibilidade depende da sua região. Crie a conta no site da própria NVIDIA, não em parceiros regionais: o SKYPRO entra com a conta NVIDIA. A página abre em inglês (en-US) de propósito, mas o site pode mudar de versão pela sua localização: isso é decisão dele, e o app não troca IP nem servidor.");
+  const note = el("p", "wf-state", "O plano grátis tem fila de espera e sessões de 1 hora, e a disponibilidade depende da sua região. Crie a conta no site da própria NVIDIA, não em parceiros regionais: o RYZEN entra com a conta NVIDIA. A página abre em inglês (en-US) de propósito, mas o site pode mudar de versão pela sua localização: isso é decisão dele, e o app não troca IP nem servidor.");
   const msg = el("p", "wf-msg"); msg.hidden = true;
   const foot = el("footer", "wf-foot");
   const go = el("button", "wf-btn", "Abrir site da NVIDIA"); go.type = "button";

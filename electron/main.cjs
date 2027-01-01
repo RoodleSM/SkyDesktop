@@ -26,8 +26,12 @@ const wssAllowed = (raw) => {
   try { const u = new URL(raw); return u.protocol === "wss:" && !!u.hostname && !u.username && !u.password && !u.hash; } catch { return false; }
 };
 
-// Modo kiosk (SkyOS): janela sempre em tela cheia dentro do compositor (sway).
+// Modo kiosk (RYZEN/ISO): janela sempre em tela cheia dentro do compositor (sway).
 const KIOSK = process.env.SKYPRO_KIOSK === "1";
+// Renomeacao SKYPRO -> RYZEN (parte 5): a pasta de dados continua a antiga
+// "SKYPRO" de proposito, senao o productName novo criaria um perfil vazio e
+// o login (cofre safeStorage) e as preferencias (localStorage) sumiriam.
+try { app.setPath("userData", path.join(app.getPath("appData"), "SKYPRO")); } catch { /* mantem o padrao */ }
 let win = null;
 const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
 const isMain = (e) => win && !win.isDestroyed() && e.sender === win.webContents;
@@ -212,14 +216,14 @@ handle("gfn:audioOutput", async (o) => {
   return { ok: r.ok, err: r.err };
 });
 
-// ---------------------------------------------------------------- Programas do sistema (SkyOS: Firefox e instalador)
+// ---------------------------------------------------------------- Programas do sistema (RYZEN/ISO: Firefox e instalador)
 // Lista fechada: o renderer só escolhe um nome; o comando e os argumentos ficam aqui, sem shell.
 const SYS_APPS = {
   browser: { bin: "skyos-browser", args: [] },
   installer: { bin: "skyos-installer", args: [] },
 };
 const sysChildren = new Map();
-// Áreas de trabalho do sway: 1 = SKYPRO, 2 = Navegador, 4 = Instalador.
+// Áreas de trabalho do sway: 1 = RYZEN, 2 = Navegador, 4 = Instalador.
 // Minimizar = voltar para a 1; restaurar = ir para a área do app. O processo nunca é fechado.
 const APP_WS = { browser: 2, installer: 4 };
 const sway = (args) => new Promise((res) => execFile("swaymsg", args, { timeout: 3000 }, (err) => res(!err)));
@@ -264,7 +268,7 @@ handle("gfn:launchApp", async (o) => {
 });
 
 // ---------------------------------------------------------------- Atalho global do menu (F1)
-// O sway captura o F1 com qualquer app na frente e roda `skyos-ctl menu`, que volta ao SKYPRO e avisa por este socket.
+// O sway captura o F1 com qualquer app na frente e roda `skyos-ctl menu`, que volta ao RYZEN e avisa por este socket.
 const CTL_SOCK = path.join(process.env.XDG_RUNTIME_DIR || require("node:os").tmpdir(), "skypro.sock");
 function startCtlSocket() {
   if (process.platform !== "linux" || !KIOSK) return;
@@ -384,7 +388,7 @@ handle("gfn:exit", () => app.quit());
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 720, minWidth: 800, minHeight: 500, backgroundColor: "#080c13", title: "SKYPRO", autoHideMenuBar: true, fullscreen: KIOSK,
+    width: 1280, height: 720, minWidth: 800, minHeight: 500, backgroundColor: "#080c13", title: "RYZEN", autoHideMenuBar: true, fullscreen: KIOSK,
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: "no-user-gesture-required" },
   });
   win.removeMenu();
@@ -401,7 +405,7 @@ else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     startCtlSocket();
-    // Sem chaveiro (gnome-keyring/kwallet) no SkyOS: guarda o token no cofre local em vez de falhar.
+    // Sem chaveiro (gnome-keyring/kwallet) na ISO do RYZEN: guarda o token no cofre local em vez de falhar.
     if (KIOSK && process.platform === "linux") { try { safeStorage.setUsePlainTextEncryption(true); } catch { /* versão sem a API */ } }
     // Só o necessário: mouse capturado, tela cheia e gamepad. Câmera/microfone/etc. negados.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(["pointerLock", "fullscreen"].includes(permission)));

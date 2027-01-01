@@ -1,7 +1,7 @@
 {
   "name": "skypro",
   "version": "0.1.0",
-  "description": "Cliente não oficial para GeForce NOW (WebRTC) para PC, em Electron + TypeScript",
+  "description": "RYZEN — cliente não oficial para GeForce NOW (WebRTC) para PC, em Electron + TypeScript",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -35,7 +35,7 @@
   "main": "electron/main.cjs",
   "build": {
     "appId": "dev.skypro.desktop",
-    "productName": "SKYPRO",
+    "productName": "RYZEN",
     "files": [
       "electron/**",
       "www-desktop/**",
@@ -51,6 +51,7 @@
       ]
     },
     "linux": {
+      "executableName": "skypro",
       "icon": "assets/icon.png",
       "target": [
         "AppImage",

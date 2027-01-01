@@ -957,10 +957,10 @@ function fillAccountSystem() {
     btn.disabled = !available;
     $(noteId).textContent = available ? onNote : offNote;
   };
-  sysRow("set-sys-wifi", "set-sys-wifi-note", "btn-wifi", "Redes sem fio deste aparelho", "Indisponível aqui: só no SkyOS (ISO) com Wi-Fi");
-  sysRow("set-sys-bt", "set-sys-bt-note", "btn-bt", "Controles, fones e outros acessórios", "Indisponível aqui: só no SkyOS (ISO) com Bluetooth");
-  sysRow("set-sys-browser", "set-sys-browser-note", "btn-browser", "Abre o navegador do SkyOS", "Só na ISO do SkyOS");
-  sysRow("set-sys-installer", "set-sys-installer-note", "btn-installer", "Instala o SkyOS neste aparelho (Calamares)", "Instalador (Calamares), só na ISO");
+  sysRow("set-sys-wifi", "set-sys-wifi-note", "btn-wifi", "Redes sem fio deste aparelho", "Indisponível aqui: só no RYZEN (ISO) com Wi-Fi");
+  sysRow("set-sys-bt", "set-sys-bt-note", "btn-bt", "Controles, fones e outros acessórios", "Indisponível aqui: só no RYZEN (ISO) com Bluetooth");
+  sysRow("set-sys-browser", "set-sys-browser-note", "btn-browser", "Abre o navegador do RYZEN", "Só na ISO do RYZEN");
+  sysRow("set-sys-installer", "set-sys-installer-note", "btn-installer", "Instala o RYZEN neste aparelho (Calamares)", "Instalador (Calamares), só na ISO");
   $<HTMLButtonElement>("set-sys-full").disabled = !api.toggleFullscreen;
   if (!api.toggleFullscreen) $("set-sys-full-note").textContent = "Indisponível neste aparelho";
 }
@@ -973,7 +973,7 @@ $("set-sys-bt").addEventListener("click", openSys("btn-bt"));
 $("set-sys-browser").addEventListener("click", openSys("btn-browser"));
 $("set-sys-installer").addEventListener("click", openSys("btn-installer"));
 $("set-sys-vol").addEventListener("click", () => {
-  if (window.dispatchEvent(new CustomEvent("skypro:volume", { cancelable: true }))) toast("Volume do sistema indisponível aqui: só no SkyOS (ISO).");
+  if (window.dispatchEvent(new CustomEvent("skypro:volume", { cancelable: true }))) toast("Volume do sistema indisponível aqui: só no RYZEN (ISO).");
 });
 $("set-sys-full").addEventListener("click", () => api.toggleFullscreen?.());
 
@@ -1388,7 +1388,7 @@ function buildQm(): QmContent {
       c.append(e("span", "qm-big", notes.length ? `${notes.length} ${notes.length === 1 ? "nova" : "novas"}` : "Nenhuma"));
       const row = e("span", "qm-note");
       const logo = e("span", "qm-nlogo"); logo.innerHTML = QM_ICONS.play;
-      const t = e("span", "qm-ntxt"); t.append(e("b", "", "SKYPRO"), e("span", "", notes[0] ?? "Tudo em dia."), e("small", "", resume ? "Toque para encerrar a sessão" : "Agora mesmo"));
+      const t = e("span", "qm-ntxt"); t.append(e("b", "", "RYZEN"), e("span", "", notes[0] ?? "Tudo em dia."), e("small", "", resume ? "Toque para encerrar a sessão" : "Agora mesmo"));
       row.append(logo, t); c.append(row);
     } },
     { cls: "qm-acc", run: has("btn-bt") ? click("btn-bt") : undefined, fill(c) {
@@ -1434,7 +1434,7 @@ const qm = createQuickMenu($("qm"), buildQm, {
   onOpen: () => { if (document.pointerLockElement) document.exitPointerLock(); },
   onClose: () => { if (streamCtl) $("video").focus(); },
 });
-// F1 global: o sway captura a tecla com qualquer app na frente e avisa o SKYPRO (electron/main.cjs → skyos-ctl).
+// F1 global: o sway captura a tecla com qualquer app na frente e avisa o RYZEN (electron/main.cjs → skyos-ctl).
 desk()?.on?.("menuKey", () => qm.toggle());
 desk()?.on?.("appState", (d: { name: string; running: boolean }) => { if (d.running) running.add(d.name); else running.delete(d.name); });
 void desk()?.appsState?.().then((st) => { for (const [k, v] of Object.entries(st ?? {})) if (v) running.add(k); }).catch(() => undefined);

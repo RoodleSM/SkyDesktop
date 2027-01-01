@@ -1,6 +1,6 @@
-# SkyOS (ISO para PC Intel)
+# RYZEN (ISO para PC Intel)
 
-Sistema Linux mínimo (Debian 13) que liga direto no **SKYPRO** em tela cheia, no estilo do modo jogo do SteamOS.
+Sistema Linux mínimo (Debian 13) que liga direto no **RYZEN** em tela cheia, no estilo do modo jogo do SteamOS.
 Roda ao vivo a partir do pendrive, e também pode ser **instalado no disco** pelo botão **Instalar** (Calamares).
 
 ## Gerar a ISO
@@ -11,17 +11,17 @@ No GitHub: **Actions → ISO → Run workflow**. Em 15 a 30 minutos a ISO (`SkyO
 
 1. Grave no pendrive com o [Rufus](https://rufus.ie) (modo **DD**) ou o [balenaEtcher](https://etcher.balena.io).
 2. Inicie o PC pelo pendrive (UEFI). Se não iniciar, desative o *Secure Boot* na BIOS.
-3. O SKYPRO abre sozinho. Entre com a conta NVIDIA pelo **código/QR** (o PC não tem navegador: abra o endereço no celular).
+3. O RYZEN abre sozinho. Entre com a conta NVIDIA pelo **código/QR** (o PC não tem navegador: abra o endereço no celular).
 
 | Tecla | O que faz |
 | --- | --- |
 | Wi-Fi | Se não houver internet ao ligar, a tela **Conectar ao Wi-Fi** abre sozinha. Depois, use o botão Wi-Fi na barra lateral (ou na tela de login). Cabo de rede funciona sem configurar. |
 | Bluetooth | Botão **Bluetooth** na barra lateral (ou o ícone da barra de baixo): lista controles, teclados, mouses e fones, e pareia com um clique. Teclados que pedem um código mostram o código na tela. |
 | Conta | Aba **Conta**: entrar com a NVIDIA (código/QR), foto e nome do perfil. O app abre direto na Início, sem tela de login. |
-| F1 | Menu do SKYPRO, **em qualquer app** (SKYPRO ou Navegador). O app que estava na frente fica minimizado, rodando. |
-| F2 | Minimiza o app atual e volta ao SKYPRO, sem abrir o menu |
+| F1 | Menu do RYZEN, **em qualquer app** (RYZEN ou Navegador). O app que estava na frente fica minimizado, rodando. |
+| F2 | Minimiza o app atual e volta ao RYZEN, sem abrir o menu |
 | Ctrl+Alt+F2 | Plano B: conectar no Wi-Fi em modo texto (`nmtui`), caso a tela do app não abra. |
-| Ctrl+Alt+F1 | Volta para o SKYPRO |
+| Ctrl+Alt+F1 | Volta para o RYZEN |
 | Sair pelo menu do app | Desliga o PC |
 
 ## Navegador com abas
@@ -34,15 +34,15 @@ Na tela de login, "Sou novo" abre `nvidia.com/en-us/geforce-now/premium-membersh
 
 ## Tela de inicialização
 
-O boot é silencioso (`quiet splash loglevel=3`) e mostra a tela do SKYPRO (Plymouth: arte, nome e indicador girando) no lugar das mensagens. O tema fica em `usr/share/plymouth/themes/skyos/`. O sistema instalado herda os mesmos parâmetros pelo `grubcfg.conf` do Calamares. Para ver as mensagens ao depurar, no menu de boot edite a linha do kernel e troque `quiet splash` por `nosplash`.
+O boot é silencioso (`quiet splash loglevel=3`) e mostra a tela do RYZEN (Plymouth: arte, nome e indicador girando) no lugar das mensagens. O tema fica em `usr/share/plymouth/themes/skyos/`. O sistema instalado herda os mesmos parâmetros pelo `grubcfg.conf` do Calamares. Para ver as mensagens ao depurar, no menu de boot edite a linha do kernel e troque `quiet splash` por `nosplash`.
 
 ## Apps e janelas
 
-O SKYPRO roda no **sway** (um app por vez, em tela cheia, cada um na sua área de trabalho: 1 SKYPRO, 2 Navegador, 4 Instalador). **Minimizar** é voltar ao SKYPRO: o app continua aberto (o Navegador mantém as abas). **Restaurar** é tocar no ícone do app no menu F1. Se o sway não abrir, o sistema cai no Cage (sem janelas nem F1 global).
+O RYZEN roda no **sway** (um app por vez, em tela cheia, cada um na sua área de trabalho: 1 RYZEN, 2 Navegador, 4 Instalador). **Minimizar** é voltar ao RYZEN: o app continua aberto (o Navegador mantém as abas). **Restaurar** é tocar no ícone do app no menu F1. Se o sway não abrir, o sistema cai no Cage (sem janelas nem F1 global).
 
 ## Navegador e instalador
 
-Na barra lateral, depois da **Loja**, ficam dois botões: **Navegador** (Firefox em tela cheia) e **Instalar** (Calamares). Ao fechar o programa, você volta para o SKYPRO. Os botões só aparecem na ISO.
+Na barra lateral, depois da **Loja**, ficam dois botões: **Navegador** (Firefox em tela cheia) e **Instalar** (Calamares). Ao fechar o programa, você volta para o RYZEN. Os botões só aparecem na ISO.
 
 ## Salvar o login (save no pendrive)
 
@@ -50,7 +50,7 @@ Com a ISO já gravada, abra o terminal (Ctrl+Alt+F2) e rode `sudo skyos-criar-sa
 
 ## Instalar no disco
 
-Clique em **Instalar** e siga o Calamares. O sistema instalado já abre o SKYPRO sozinho e o login fica salvo no disco. O Calamares apaga o disco que você escolher: confira antes.
+Clique em **Instalar** e siga o Calamares. O sistema instalado já abre o RYZEN sozinho e o login fica salvo no disco. O Calamares apaga o disco que você escolher: confira antes.
 
 ## Latência
 
@@ -65,7 +65,7 @@ A imagem já vem ajustada para o stream: economia de energia do Wi-Fi desligada,
 
 ## Como é feita
 
-`auto/config` define a imagem (`lb config`), `config/package-lists` lista os pacotes, o `.deb` do SKYPRO entra por `config/packages.chroot`,
+`auto/config` define a imagem (`lb config`), `config/package-lists` lista os pacotes, o `.deb` do RYZEN entra por `config/packages.chroot`,
 `config/includes.chroot_after_packages` traz os scripts de sessão (`skyos-session`, `skyos-wifi`) e o hook `0100-skyos.hook.chroot` faz os ajustes finais.
 O usuário `sky` é criado no hook (sem senha) e entra sozinho nos terminais (autologin do `live-config`, com `username=sky`). O `.bash_profile` dele abre o Cage com o app no tty1.
 Se o Cage falhar, o terminal fica aberto com a mensagem de erro em vez de ficar reiniciando.
