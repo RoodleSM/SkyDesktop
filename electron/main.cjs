@@ -392,7 +392,33 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: "no-user-gesture-required" },
   });
   win.removeMenu();
-  win.loadFile(path.join(__dirname, "..", "www-desktop", "index.html"));
+  const indexFile = path.join(__dirname, "..", "www-desktop", "index.html");
+  // Se a interface falhar ao carregar ou o renderizador cair, mostra um erro visível
+  // (em vez de tela preta silenciosa) e tenta recarregar algumas vezes.
+  let errorRetries = 0;
+  const showErrorPage = (title, detail) => {
+    if (!win || win.isDestroyed()) return;
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>RYZEN</title></head>`
+      + `<body style="margin:0;background:#080c13;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">`
+      + `<div style="max-width:640px;padding:32px;text-align:center"><h1 style="font-size:28px">${esc(title)}</h1>`
+      + `<p style="color:#a3a7b5;line-height:1.5">${esc(detail)}</p>`
+      + `<p style="color:#a3a7b5">Tentando recarregar automaticamente… Se continuar assim, reinicie o computador.</p></div></body></html>`;
+    win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch(() => {});
+    if (errorRetries < 3) {
+      errorRetries += 1;
+      setTimeout(() => { if (win && !win.isDestroyed()) win.loadFile(indexFile).catch(() => {}); }, 5000);
+    }
+  };
+  win.webContents.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3 = navegação abortada, não é erro
+    showErrorPage("A interface não carregou", `Erro ${code}: ${desc} (${url})`);
+  });
+  win.webContents.on("render-process-gone", (_e, details) => {
+    showErrorPage("A interface travou", `O processo de renderização encerrou (${details.reason}).`);
+  });
+  win.webContents.on("did-finish-load", () => { if (win && !win.isDestroyed() && win.webContents.getURL().startsWith("file:")) errorRetries = 0; });
+  win.loadFile(indexFile);
   // Nada de navegar para fora do app nem abrir janelas novas.
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

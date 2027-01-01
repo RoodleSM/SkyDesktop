@@ -1,10 +1,17 @@
 #!/bin/sh
 # Roda dentro do sway (ou do Cage, se o sway não abrir). Abre o RYZEN e o reabre se ele travar.
 # Sair do app pelo menu (código 0) desliga o computador, como "Desligar" no SteamOS.
+# Se o app sair com erro várias vezes seguidas, relança com --disable-gpu e depois
+# também com --no-sandbox (GPU/driver problemático não pode deixar a tela preta).
+# A saída vai para ~/.cache/skyos-session.log para diagnóstico.
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-sway}"
 export SKYPRO_KIOSK=1
 export XDG_SESSION_TYPE=wayland
 export ELECTRON_OZONE_PLATFORM_HINT=wayland
+
+LOG="$HOME/.cache/skyos-session.log"
+mkdir -p "$HOME/.cache" 2>/dev/null
+echo "=== skyos-session $(date) ===" >> "$LOG" 2>/dev/null
 
 # Wi-Fi/Bluetooth bloqueados por software (rfkill) somem da lista: libera.
 rfkill unblock bluetooth wifi 2>/dev/null
@@ -13,17 +20,35 @@ APP=""
 for p in /opt/RYZEN/skypro /opt/RYZEN/RYZEN /opt/SKYPRO/skypro /opt/SKYPRO/SKYPRO /usr/bin/skypro; do
 	[ -x "$p" ] && APP="$p" && break
 done
-[ -n "$APP" ] || { echo "RYZEN não encontrado" >&2; sleep 30; exit 1; }
+[ -n "$APP" ] || { echo "RYZEN não encontrado" | tee -a "$LOG" >&2; sleep 30; exit 1; }
 
+fails=0
 while true; do
+	extra=""
+	if [ "$fails" -ge 4 ]; then
+		extra="--disable-gpu --no-sandbox"
+	elif [ "$fails" -ge 2 ]; then
+		extra="--disable-gpu"
+	fi
+	echo "--- iniciando $APP (falhas seguidas: $fails, extras: ${extra:-nenhum}) $(date) ---" >> "$LOG" 2>/dev/null
+	start=$(date +%s)
+	# shellcheck disable=SC2086
 	"$APP" --ozone-platform=wayland \
 		--enable-features=AcceleratedVideoDecodeLinux,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiIgnoreDriverChecks \
 		--ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy \
-		--disable-renderer-backgrounding --disable-background-timer-throttling --no-first-run
+		--disable-renderer-backgrounding --disable-background-timer-throttling --no-first-run \
+		$extra >> "$LOG" 2>&1
 	code=$?
+	echo "--- RYZEN saiu com código $code $(date) ---" >> "$LOG" 2>/dev/null
 	if [ "$code" -eq 0 ]; then
 		systemctl poweroff
 		exit 0
+	fi
+	# Rodou um bom tempo antes de cair: não é falha de arranque, zera a contagem.
+	if [ $(( $(date +%s) - start )) -ge 60 ]; then
+		fails=0
+	else
+		fails=$((fails + 1))
 	fi
 	sleep 2
 done

@@ -32,7 +32,9 @@ chown sky:sky /home/sky/.bash_profile
 chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-ctl /usr/local/bin/skyos-wifi /usr/local/bin/skyos-browser /usr/local/bin/skyos-installer /usr/local/bin/skyos-post-install /usr/local/bin/skyos-criar-save
 
 # O Chromium do Electron precisa do sandbox; garante o bit SUID caso o kernel bloqueie user namespaces.
-[ -f /opt/SKYPRO/chrome-sandbox ] && chmod 4755 /opt/SKYPRO/chrome-sandbox || true
+for d in /opt/RYZEN /opt/SKYPRO; do
+	[ -f "$d/chrome-sandbox" ] && chmod 4755 "$d/chrome-sandbox" || true
+done
 
 systemctl enable NetworkManager.service bluetooth.service || true
 systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
