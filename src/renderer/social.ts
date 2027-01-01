@@ -7,11 +7,16 @@
 // Parte 3: chamada de voz entre amigos (calls/{pair}, mesmo protocolo do
 // mobile: offer/answer SDP completos sem trickle ICE, só STUN, sem TURN;
 // atender = status accepted + answer, recusar/desligar = apagar o doc).
+// Parte 4: vincular PC <-> celular por email/senha, o mesmo mecanismo do
+// mobile (account_form.dart): criar conta estando anônimo vincula o email
+// à conta atual e preserva o uid (accounts:update, equivalente REST do
+// linkWithCredential); entrar com a conta do celular troca o uid e traz
+// perfil/amigos/posts de lá (signInWithPassword), sem mesclar a conta
+// anônima deste PC. Bônus: reações no chat (users/{uid}.reactions).
 //
 // Como o mobile acessa (lib/session.dart + firestore.rules do Lunar-ui):
-//   * Projeto "ryzen-app-9647a", login ANÔNIMO (signInAnonymously).
-//     Não existe conta email/senha do usuário no app; a única conta
-//     email/senha é a do suporte (atendente nas regras).
+//   * Projeto "ryzen-app-9647a", entrada ANÔNIMA (signInAnonymously) e
+//     conta email/senha opcional para a Comunidade (AccountGate no app).
 //   * Regras: nada é público — toda leitura exige request.auth != null.
 //     posts/users/comments: qualquer autenticado lê. friendships: só os
 //     dois participantes. chats: dono ou suporte. Por isso o desktop
@@ -19,12 +24,14 @@
 //     Toolkit REST, e lê o Firestore via REST, sem SDK pesado e sem
 //     enfraquecer regra nenhuma.
 //   * O refresh token fica no cofre do sistema (safeStorage, pela ponte
-//     do Electron); o idToken vive só em memória. Senha nenhuma existe
-//     nem é pedida aqui. O login NVIDIA não é tocado.
-//   * Atenção honesta: a conta anônima do PC é um uid NOVO. O feed e os
-//     perfis são os reais da comunidade, mas os amigos do celular são
-//     do uid do celular e não vêm junto até existir vínculo de contas
-//     (ex.: vincular email/senha nos dois aparelhos ou código de pareamento).
+//     do Electron); o idToken vive só em memória. A senha do vínculo é
+//     digitada no diálogo da conta, vai direto ao Identity Toolkit e
+//     nunca é salva nem registrada em log. O login NVIDIA não é tocado.
+//   * Atenção honesta: sem vínculo, a conta anônima do PC é um uid NOVO
+//     (amigos do celular não vêm junto). Vincular um email aqui preserva
+//     este uid; entrar com a conta do celular troca para o uid de lá e a
+//     conta anônima deste PC fica para trás, sem mescla. Não há código
+//     de pareamento no mobile nem aqui.
 //
 // A apiKey abaixo é a MESMA chave pública de cliente do app Android
 // (lib/session.dart do Lunar-ui, já vai dentro do APK). Ela foi testada
@@ -62,7 +69,7 @@ const bridge = (): Bridge | undefined =>
 
 class SocialError extends Error {
   constructor(public kind: "config" | "auth" | "permission" | "network" | "other", message: string,
-    public status = 0) { super(message); }
+    public status = 0, public code = "") { super(message); }
 }
 
 // ---------- valores do Firestore REST ----------
@@ -95,8 +102,22 @@ let idToken = "";
 let idTokenUntil = 0;
 let myUid = "";
 let sessionOnly = false; // cofre indisponível: a conta vale só nesta sessão
+// Estado real da conta (accounts:lookup): vinculada = tem email; anônima =
+// sem email. known=false quando o lookup ainda não rodou ou falhou — a tela
+// diz isso honestamente em vez de chutar, e o feed não quebra por isso.
+interface AccountState { uid: string; email: string; linked: boolean; known: boolean; at: number }
+let accountState: AccountState | null = null;
+let authGen = 0; // sobe a cada troca de conta: invalida polling/fetch do uid antigo
 
-async function httpJson(url: string, method: string, body?: unknown, form?: string): Promise<any> {
+/** Email parcial para a tela (a***@dominio): nunca o email inteiro no card. */
+const maskEmail = (email: string): string => {
+  const at = email.indexOf("@");
+  if (at < 1) return email ? "•••" : "";
+  return `${email[0]}***${email.slice(at)}`;
+};
+
+async function httpJson(url: string, method: string, body?: unknown, form?: string,
+  sendAuth = true): Promise<any> {
   const b = bridge();
   if (!b) throw new SocialError("other", "A ponte do aplicativo não está disponível aqui.");
   let res: { status: number; body: string };
@@ -105,7 +126,7 @@ async function httpJson(url: string, method: string, body?: unknown, form?: stri
       url, method, timeoutMs: 20000,
       headers: {
         "Content-Type": form !== undefined ? "application/x-www-form-urlencoded" : "application/json",
-        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        ...(sendAuth && idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
       body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
@@ -116,6 +137,20 @@ async function httpJson(url: string, method: string, body?: unknown, form?: stri
   try { data = JSON.parse(res.body); } catch { /* corpo vazio ou não-JSON */ }
   if (res.status >= 200 && res.status < 300) return data;
   const msg = String(data?.error?.message ?? data?.error?.status ?? "");
+  // Erros do Identity Toolkit (vínculo email/senha), traduzidos sem
+  // expor detalhe interno nem a senha (que nunca entra em mensagem/log).
+  const identityErrors: [RegExp, string][] = [
+    [/EMAIL_EXISTS/, "Esse email já tem conta. Se a conta é sua (a do celular), use “Entrar com minha conta do celular” com a mesma senha."],
+    [/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/, "Email ou senha não conferem. Confira os dois e tente de novo — ou use “Esqueci a senha”."],
+    [/TOO_MANY_ATTEMPTS_TRY_LATER/, "Muitas tentativas seguidas. Espere alguns minutos e tente de novo."],
+    [/WEAK_PASSWORD/, "Senha fraca demais: use pelo menos 6 caracteres."],
+    [/INVALID_EMAIL/, "Esse email não parece válido. Confira e tente de novo."],
+    [/USER_DISABLED/, "Esta conta foi desativada no Firebase. Fale com o suporte do RYZEN."],
+    [/CREDENTIAL_TOO_OLD_LOGIN_AGAIN|TOKEN_EXPIRED|USER_NOT_FOUND/, "A sessão deste PC expirou. Feche e abra a Comunidade e tente vincular de novo."],
+    [/PASSWORD_LOGIN_DISABLED/, "O login com email/senha está desligado no Firebase. Ligue em Authentication → Sign-in method → Email/Password."],
+  ];
+  for (const [re, text] of identityErrors)
+    if (re.test(msg)) throw new SocialError("auth", text, res.status, msg);
   if (/API_KEY|API key/i.test(msg))
     throw new SocialError("config", "A chave pública do Firebase foi recusada (inválida ou restrita a outro app). Confira a apiKey do projeto.", res.status);
   if (/OPERATION_NOT_ALLOWED|ADMIN_ONLY_OPERATION/i.test(msg))
@@ -146,6 +181,7 @@ async function ensureAuth(): Promise<string> {
         const r = await httpJson(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, "POST", undefined, form);
         idToken = String(r.id_token ?? "");
         myUid = String(r.user_id ?? saved.uid ?? "");
+        if (accountState && accountState.uid !== myUid) accountState = null;
         idTokenUntil = Date.now() + Math.max(60, Number(r.expires_in) || 3600) * 1000 - 60_000;
         if (r.refresh_token && r.refresh_token !== saved.refreshToken) await saveRefresh(String(r.refresh_token), myUid);
         if (idToken && myUid) return myUid;
@@ -167,10 +203,177 @@ async function ensureAuth(): Promise<string> {
     "POST", { returnSecureToken: true });
   idToken = String(r.idToken ?? "");
   myUid = String(r.localId ?? "");
+  accountState = null; // conta anônima nova: estado ainda não consultado
   idTokenUntil = Date.now() + Math.max(60, Number(r.expiresIn) || 3600) * 1000 - 60_000;
   if (!idToken || !myUid) throw new SocialError("auth", "Não foi possível entrar na comunidade. Tente de novo.");
   if (r.refreshToken) await saveRefresh(String(r.refreshToken), myUid);
   return myUid;
+}
+
+// ---------- conta email/senha: vínculo PC <-> celular (parte 4) ----------
+// Mesmo mecanismo do mobile (account_form.dart), via Identity Toolkit REST:
+//   * criar conta estando anônimo = accounts:update com o idToken atual +
+//     email/senha (equivalente ao linkWithCredential): preserva o uid, e
+//     amigos/posts/perfil deste PC continuam sendo os mesmos;
+//   * entrar com a conta do celular = accounts:signInWithPassword: troca
+//     para o uid de lá (perfil/amigos/posts do celular), sem mesclar a
+//     conta anônima deste PC, que fica para trás;
+//   * esqueci a senha = accounts:sendOobCode PASSWORD_RESET;
+//   * estado real = accounts:lookup (email/providerUserInfo).
+// A senha só existe no campo do diálogo e no corpo desta chamada: nunca é
+// salva, nunca vai para log, e o campo é limpo ao fechar/enviar.
+const identityUrl = (op: string): string =>
+  `https://identitytoolkit.googleapis.com/v1/accounts:${op}?key=${FIREBASE_API_KEY}`;
+
+/** Consulta (com cache por uid) se a conta atual é anônima ou vinculada. */
+async function fetchAccountState(force = false): Promise<AccountState> {
+  const uid = await ensureAuth();
+  if (!force && accountState?.uid === uid && accountState.known
+    && Date.now() - accountState.at < 5 * 60_000) return accountState;
+  const gen = authGen;
+  try {
+    const r = await httpJson(identityUrl("lookup"), "POST", { idToken }, undefined, false);
+    const user = Array.isArray(r?.users) ? r.users[0] : null;
+    const email = String(user?.email ?? "").trim();
+    const providers = Array.isArray(user?.providerUserInfo)
+      ? user.providerUserInfo.map((p: any) => String(p?.providerId ?? "")) : [];
+    if (gen === authGen && myUid === uid)
+      accountState = { uid, email, linked: !!email || providers.includes("password"),
+        known: true, at: Date.now() };
+  } catch {
+    // Lookup falhou (rede/token): estado honestamente desconhecido,
+    // sem quebrar feed/chat/chamada. Tenta de novo na próxima abertura.
+    if (gen === authGen && myUid === uid && accountState?.uid !== uid)
+      accountState = { uid, email: "", linked: false, known: false, at: Date.now() };
+  }
+  return accountState ?? { uid, email: "", linked: false, known: false, at: Date.now() };
+}
+
+/** Resumo curto e real da conta, para Configurações e perfil próprio. */
+export function socialAccountSummary(): string {
+  if (!socialConfigured())
+    return "Aguardando a chave pública do Firebase: Comunidade e Amigos mostram o estado, sem dados inventados";
+  const st = accountState;
+  if (st?.known && st.linked)
+    return `Conta vinculada${st.email ? ` (${maskEmail(st.email)})` : ""}: a mesma conta no PC e no celular — amigos, posts e perfil juntos`;
+  if (st?.known)
+    return "Conta só neste PC (anônima): vincule um email ou entre com a conta do celular para juntar amigos e posts";
+  if (myUid) return "Conta social neste PC: vínculo ainda não confirmado — abra a conta para ver";
+  return "Comunidade e Amigos usam a conta social do RYZEN: abra para ver ou vincular com o celular";
+}
+
+/**
+ * Atualiza o resumo sem criar conta de quem nunca abriu a Comunidade:
+ * só autentica se já existe conta salva no cofre (ou sessão aberta).
+ */
+export async function refreshSocialAccountState(): Promise<string> {
+  if (!socialConfigured()) return socialAccountSummary();
+  try {
+    if (!myUid) {
+      const raw = (await bridge()?.secureGet({ key: VAULT_KEY }))?.value;
+      if (!raw) return socialAccountSummary(); // nenhuma conta neste PC ainda
+    }
+    await fetchAccountState();
+  } catch { /* resumo continua honesto com o que já se sabe */ }
+  return socialAccountSummary();
+}
+
+/** Aplica tokens novos (vínculo ou troca) e guarda o refresh no cofre. */
+async function applySession(r: any, fallbackEmail = ""): Promise<string> {
+  const uid = String(r?.localId ?? "");
+  const token = String(r?.idToken ?? "");
+  if (!uid || !token)
+    throw new SocialError("auth", "O Firebase não devolveu a sessão. Tente de novo.");
+  idToken = token;
+  myUid = uid;
+  idTokenUntil = Date.now() + Math.max(60, Number(r?.expiresIn) || 3600) * 1000 - 60_000;
+  if (r?.refreshToken) await saveRefresh(String(r.refreshToken), uid);
+  const email = String(r?.email ?? fallbackEmail).trim();
+  accountState = { uid, email, linked: !!email, known: !!email, at: Date.now() };
+  return uid;
+}
+
+/**
+ * Criar conta com email estando anônimo: vincula à conta ATUAL e
+ * preserva o uid (amigos/posts/perfil deste PC continuam). Depois, no
+ * celular, é só entrar com o mesmo email/senha.
+ */
+async function linkEmailAccount(email: string, password: string): Promise<void> {
+  const before = await ensureAuth();
+  const r = await httpJson(identityUrl("update"), "POST",
+    { idToken, email, password, returnSecureToken: true }, undefined, false);
+  const uid = await applySession(r, email);
+  if (uid !== before) { // não deveria acontecer no vínculo; trata como troca
+    resetSocialCaches();
+  }
+  await fetchAccountState(true).catch(() => undefined);
+}
+
+/**
+ * Entrar com a conta do celular: troca o uid. Antes de trocar, encerra o
+ * que é do uid antigo (chat/digitando/polling) e limpa caches, para nada
+ * da conta anônima vazar para a conta nova (nem sid de chamada recusada,
+ * nem badge, nem foto, nem bundle). Chamada ativa bloqueia a troca.
+ */
+async function signInEmailAccount(email: string, password: string): Promise<void> {
+  if (callState && !callState.ended)
+    throw new SocialError("other",
+      "Você está em uma chamada de voz. Encerre a chamada antes de trocar de conta.");
+  const r = await httpJson(identityUrl("signInWithPassword"), "POST",
+    { email, password, returnSecureToken: true }, undefined, false);
+  const newUid = String(r?.localId ?? "");
+  if (!newUid || !r?.idToken)
+    throw new SocialError("auth", "O Firebase não devolveu a sessão. Tente de novo.");
+  if (newUid === myUid) { // já é esta conta: só renova a sessão
+    await applySession(r, email);
+    await fetchAccountState(true).catch(() => undefined);
+    return;
+  }
+  // Limpa o digitando do uid antigo enquanto o token antigo ainda vale.
+  if (myUid && openChat) {
+    try { await clearOwnMapField(myUid, "typing", pairId(myUid, openChat)); }
+    catch { /* expira sozinho em 7 s */ }
+  }
+  authGen++; // polling/fetch em voo do uid antigo não pinta mais nada
+  resetSocialCaches();
+  await applySession(r, email);
+  await fetchAccountState(true).catch(() => undefined);
+}
+
+/** Zera tudo que pertence ao uid anterior (troca de conta). */
+function resetSocialCaches(): void {
+  stopChatPolling();
+  seq++; // renders em voo da conta antiga não pintam por cima
+  bundle = null;
+  photoCache.clear();
+  unreadCache.clear();
+  unreadCacheAt = 0;
+  handledCallSids.clear();
+  pendingCallDeletes.clear();
+  profileSynced = false; // loadBundle só preenche campo vazio (ver lá)
+  lastSeenTouch = 0;
+  openChat = "";
+  openProfile = "";
+  chatFromProfile = false;
+  chatDraft = "";
+  chatReply = null;
+  chatImgB64 = "";
+  query = "";
+  tab = "recent";
+}
+
+/** Esqueci a senha: email de redefinição do Firebase (mesmo do mobile). */
+async function sendPasswordReset(email: string): Promise<void> {
+  try {
+    await httpJson(identityUrl("sendOobCode"), "POST",
+      { requestType: "PASSWORD_RESET", email }, undefined, false);
+  } catch (e) {
+    // Não confirma nem nega se o email tem conta (anti-enumeração):
+    // a tela mostra a mesma confirmação genérica nos dois casos.
+    if (e instanceof SocialError && /EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS/.test(e.code))
+      return;
+    throw e;
+  }
 }
 
 // ---------- leitura/escrita no Firestore (REST) ----------
@@ -318,14 +521,42 @@ async function commitOwnUpdate(me: string, mask: string[], transforms: string[])
 }
 const setOwnMapTime = (me: string, field: "typing" | "read", pair: string): Promise<void> =>
   commitOwnUpdate(me, [`${field}.${pair}`], [`${field}.${pair}`]);
-const clearOwnMapField = (me: string, field: "typing" | "read", pair: string): Promise<void> =>
-  commitOwnUpdate(me, [`${field}.${pair}`], []);
+const clearOwnMapField = (me: string, field: "typing" | "read" | "reactions", key: string): Promise<void> =>
+  commitOwnUpdate(me, [`${field}.${key}`], []);
+
+/** Escrita pontual de valor no próprio users/{me} (ex.: reactions.{msgId}). */
+async function commitOwnField(me: string, path: string, value: FsValue): Promise<void> {
+  const [head, ...rest] = path.split(".");
+  let fields: Record<string, FsValue> = { [rest[rest.length - 1]]: value };
+  for (let i = rest.length - 2; i >= 0; i--)
+    fields = { [rest[i]]: { mapValue: { fields } } };
+  await httpJson(`${FS_BASE}:commit`, "POST", {
+    writes: [{
+      update: { name: `${FS_DOC_PREFIX}/users/${me}`, fields: { [head]: { mapValue: { fields } } } },
+      updateMask: { fieldPaths: [path] },
+    }],
+  });
+}
 
 /** Valor timestamp dentro de um mapa do documento (read/typing do mobile). */
 const mapTime = (d: Doc | undefined, field: string, key: string): number => {
   const t = d?.f[field]?.mapValue?.fields?.[key]?.timestampValue;
   const ms = t ? Date.parse(t) : NaN;
   return Number.isFinite(ms) ? ms : 0;
+};
+
+/** Reações do chat: users/{uid}.reactions = { msgId: emoji } (parte 4).
+ *  Cada um grava só no próprio doc; a do amigo vem na leitura que o chat
+ *  já faz para typing/read. Emojis fora da lista são ignorados na tela. */
+const REACTION_EMOJIS = ["❤️", "😂", "😮", "👍", "😢", "🔥"];
+const reactionsOf = (d: Doc | null | undefined): Map<string, string> => {
+  const out = new Map<string, string>();
+  const fields = d?.f.reactions?.mapValue?.fields ?? {};
+  for (const [msgId, v] of Object.entries(fields)) {
+    const emoji = v.stringValue ?? "";
+    if (emoji && REACTION_EMOJIS.includes(emoji)) out.set(msgId, emoji);
+  }
+  return out;
 };
 
 let presenceTimer = 0;
@@ -341,7 +572,7 @@ async function touchSeen(): Promise<void> {
   const before = myUid;
   try {
     const uid = await ensureAuth(); // renova o token se a sessão ficou aberta
-    if (uid !== before) return; // conta trocou: não marca presença em uid novo
+    if (uid !== before || uid !== myUid) return; // conta trocou: não marca presença no uid novo
     await commitOwnUpdate(uid, ["seen"], ["seen"]);
   } catch { /* presença é best-effort: falhar aqui não quebra a tela */ }
 }
@@ -371,24 +602,49 @@ let profileSynced = false;
 const photoCache = new Map<string, string | undefined>();
 
 async function loadBundle(opts: SocialOpts, force: boolean): Promise<Bundle> {
-  if (!force && bundle && Date.now() - bundle.at < 60_000) return bundle;
+  if (!force && bundle && bundle.me === myUid && Date.now() - bundle.at < 60_000) return bundle;
+  const gen = authGen;
   const me = await ensureAuth();
-  if (!profileSynced) {
-    profileSynced = true;
-    lastSeenTouch = Date.now(); // o patch abaixo já grava o seen
-    // Mesmo perfil que o mobile publica em users/{uid} (nome/cor/presença),
-    // sem apagar foto/banner/following que já existam neste uid.
-    void patchDoc(`users/${me}`, {
-      name: { stringValue: opts.displayName.slice(0, 60) || "Jogador" },
-      color: { integerValue: String(Math.min(5, Math.max(0, opts.colorIndex))) },
-      seen: { timestampValue: new Date().toISOString() },
-    }, ["name", "color", "seen"]).catch(() => undefined);
-  }
-  const [posts, users, links] = await Promise.all([
+  // Estado da conta (anônima/vinculada) em paralelo: se o lookup falhar,
+  // fica "desconhecido" e o feed carrega do mesmo jeito.
+  void fetchAccountState().catch(() => undefined);
+  const syncProfile = !profileSynced;
+  if (syncProfile) profileSynced = true;
+  const [posts, users, links, myDoc] = await Promise.all([
     runQuery("posts", { orderField: "at", limit: 30 }),
     listUsers(),
     runQuery("friendships", { whereField: "users", whereOp: "ARRAY_CONTAINS", whereValue: me, limit: 100 }),
+    // Perfil próprio direto (não depende da lista de 100): é ele que diz
+    // se name/color já existem — ex.: conta do celular recém-vinculada.
+    syncProfile ? getDoc(`users/${me}`, ["name", "color"]).catch(() => undefined)
+      : Promise.resolve(undefined),
   ]);
+  if (gen !== authGen || me !== myUid)
+    throw new SocialError("auth", "A conta da comunidade trocou. Abra a tela de novo.");
+  if (syncProfile) {
+    if (myDoc === undefined) {
+      profileSynced = false; // não deu para ler: não arrisca sobrescrever
+    } else {
+      lastSeenTouch = Date.now(); // o patch abaixo já grava o seen
+      // Só preenche o que falta: perfil que já existe (celular) mantém
+      // nome/cor/foto/banner — o nick NVIDIA e a cor local NÃO passam
+      // por cima. Conta nova neste PC ganha nome/cor locais uma vez.
+      const fields: Record<string, FsValue> = {
+        seen: { timestampValue: new Date().toISOString() },
+      };
+      const mask = ["seen"];
+      if (!myDoc || !sVal(myDoc, "name").trim()) {
+        fields.name = { stringValue: opts.displayName.slice(0, 60) || "Jogador" };
+        mask.push("name");
+      }
+      if (!myDoc || myDoc.f.color === undefined) {
+        fields.color = { integerValue: String(Math.min(5, Math.max(0, opts.colorIndex))) };
+        mask.push("color");
+      }
+      void patchDoc(`users/${me}`, fields, mask)
+        .catch(() => { if (me === myUid) profileSynced = false; });
+    }
+  }
   const following = new Set(aVal(users.get(me) ?? { id: me, f: {} }, "following"));
   bundle = { me, posts, users, links, following, at: Date.now() };
   return bundle;
@@ -481,10 +737,12 @@ let chatReply: { name: string; text: string } | null = null;
 let chatImgB64 = "";
 const unreadCache = new Map<string, number>(); // badge de não lidas por amigo
 let lastSocialOpts: SocialOpts | null = null; // toast/nome p/ a chamada fora da página social
+let lastSocialKind: SocialKind = "community"; // p/ recarregar a página após vincular/trocar
 let unreadCacheAt = 0;
 
 export async function renderSocialPage(kind: SocialKind, opts: SocialOpts, force = false): Promise<void> {
   lastSocialOpts = opts;
+  lastSocialKind = kind;
   const mine = ++seq;
   stopChatPolling(); // renderChat religa o polling se a conversa continuar aberta
   if (openChat && kind !== chatKind) {
@@ -555,16 +813,349 @@ function errorCard(kind: SocialKind, opts: SocialOpts, e: unknown): HTMLElement 
   return card;
 }
 
-function identityNote(b: Bundle): HTMLElement {
+function identityNote(opts: SocialOpts, b: Bundle): HTMLElement {
   const note = el("div", "rz-soc-note");
   const online = [...b.users.values()].filter((u) => u.id !== b.me && isOnline(u)).length;
-  note.append(el("b", "", "Conta da comunidade neste PC"),
-    el("p", "", "Você entra como no celular: conta anônima do Firebase, sem senha e sem tocar no login NVIDIA. " +
-      "Neste PC ela é um perfil social novo — o feed e os perfis são os reais, mas os amigos do seu celular " +
-      "ainda não vêm junto. Vincular as contas é uma próxima etapa." +
-      (sessionOnly ? " Neste aparelho o cofre seguro não está disponível, então a conta vale só nesta sessão." : "") +
-      (online ? ` Agora há ${online} ${online === 1 ? "pessoa online" : "pessoas online"} na comunidade.` : "")));
+  const st = accountState?.uid === b.me ? accountState : null;
+  const tail = (sessionOnly
+      ? " Neste aparelho o cofre seguro não está disponível, então a conta vale só nesta sessão." : "")
+    + (online ? ` Agora há ${online} ${online === 1 ? "pessoa online" : "pessoas online"} na comunidade.` : "");
+  let title: string, text: string, btnLabel: string;
+  if (st?.known && st.linked) {
+    title = "Conta vinculada ao celular";
+    text = `Você está na mesma conta do celular${st.email ? ` (${maskEmail(st.email)})` : ""}: ` +
+      "amigos, posts, chats e perfil são os mesmos nos dois aparelhos. O login NVIDIA continua separado." + tail;
+    btnLabel = "Conta e vínculo";
+  } else if (st?.known) {
+    title = "Conta só neste PC";
+    text = "Você entra como no celular (conta anônima do Firebase, sem tocar no login NVIDIA), " +
+      "mas neste PC ela é um perfil social novo: o feed e os perfis são os reais, e os amigos do seu " +
+      "celular ainda não vêm junto. Vincule um email ou entre com a conta do celular para juntar tudo." + tail;
+    btnLabel = "Vincular com o celular";
+  } else {
+    title = "Conta da comunidade neste PC";
+    text = "Não deu para confirmar agora se esta conta já está vinculada a um email. " +
+      "Abra a conta para ver o estado real e vincular com o celular se precisar." + tail;
+    btnLabel = "Ver minha conta";
+  }
+  const btn = el("button", "rz-soc-mini rz-soc-focus", btnLabel);
+  btn.type = "button";
+  btn.addEventListener("click", () => openSocialAccount(opts));
+  note.append(el("b", "", title), el("p", "", text), btn);
   return note;
+}
+
+// ---------- diálogo da conta social: vincular PC <-> celular ----------
+// Um diálogo só, aberto da nota da Comunidade/Amigos, da seção do perfil
+// próprio e de Configurações → Conta. Visual RYZEN/console com accent,
+// foco com anel (rz-soc-focus), Esc fecha. A senha vive só no campo:
+// limpa ao trocar de modo, ao enviar e ao fechar; nunca é salva/logada.
+export function openSocialAccount(opts: SocialOpts, onChanged?: () => void): void {
+  document.getElementById("rz-soc-account-overlay")?.remove();
+  lastSocialOpts = opts;
+  const overlay = el("div", "rz-soc-account-overlay");
+  overlay.id = "rz-soc-account-overlay";
+  const card = el("section", "rz-soc-account-card");
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
+  card.setAttribute("aria-label", "Conta da comunidade: vincular PC e celular");
+  overlay.append(card);
+  document.body.append(overlay);
+
+  let mode: "create" | "signin" = "create";
+  let email = "";
+  let busy = false;
+  let error = "";
+  let notice = "";
+  let understood = false; // confirmação do aviso de troca de conta
+  let loading = true;
+  let loadError = "";
+
+  const close = (): void => {
+    if (busy) return;
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape") { ev.stopPropagation(); close(); }
+  };
+  document.addEventListener("keydown", onKey, true);
+  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
+
+  const afterChange = (msg: string): void => {
+    notice = msg;
+    error = "";
+    opts.toast(msg);
+    onChanged?.();
+    // Recarrega a página social atrás do diálogo (se estiver aberta):
+    // feed/amigos/chat já nascem na conta certa, sem cache do uid antigo.
+    const page = document.getElementById("page-social");
+    if (page && !page.hidden) void renderSocialPage(lastSocialKind, opts, true);
+    paint();
+  };
+
+  const paint = (): void => {
+    const st = accountState;
+    const linked = !!(st?.known && st.linked);
+    card.replaceChildren();
+
+    const head = el("div", "rz-soc-account-head");
+    const headTx = el("div", "rz-soc-account-headtx");
+    headTx.append(el("h3", "", "Conta da comunidade"),
+      el("p", "", "A mesma conta no PC e no celular, com email e senha — igual ao app. " +
+        "O login NVIDIA é separado e não muda."));
+    const closeBtn = el("button", "rz-soc-account-close rz-soc-focus", "×");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "Fechar");
+    closeBtn.disabled = busy;
+    closeBtn.addEventListener("click", close);
+    head.append(headTx, closeBtn);
+    card.append(head);
+
+    if (loading) {
+      card.append(el("p", "rz-soc-empty", "Consultando o estado real da conta neste PC…"));
+      return;
+    }
+    if (loadError) {
+      const err = el("p", "rz-soc-err", loadError);
+      err.setAttribute("role", "alert");
+      const retry = el("button", "rz-soc-mini rz-soc-focus", "Tentar de novo");
+      retry.type = "button";
+      retry.addEventListener("click", () => { void load(); });
+      card.append(err, retry);
+      return;
+    }
+
+    // Estado atual, real (lookup): vinculada, anônima ou desconhecido.
+    const status = el("div", `rz-soc-account-status${linked ? " on" : ""}`);
+    if (linked) {
+      status.append(el("b", "", `Conta vinculada${st?.email ? ` · ${maskEmail(st.email)}` : ""}`),
+        el("p", "", "Este PC já está na mesma conta do celular: amigos, posts, chats e perfil juntos nos dois aparelhos."));
+    } else if (st?.known) {
+      status.append(el("b", "", "Conta só neste PC (anônima)"),
+        el("p", "", "Sem email ainda: os amigos e posts daqui são só deste PC. Vincule abaixo para juntar com o celular."));
+    } else {
+      status.append(el("b", "", "Estado do vínculo não confirmado"),
+        el("p", "", "Não deu para consultar o Firebase agora. Você ainda pode tentar vincular ou entrar abaixo; " +
+          "se já houver email nesta conta, o Firebase avisa."));
+    }
+    if (sessionOnly)
+      status.append(el("p", "", "Neste aparelho o cofre seguro não está disponível: a conta vale só nesta sessão."));
+    card.append(status);
+
+    if (notice) {
+      const ok = el("p", "rz-soc-account-ok", notice);
+      ok.setAttribute("role", "status");
+      card.append(ok);
+    }
+    if (error) {
+      const err = el("p", "rz-soc-err", error);
+      err.setAttribute("role", "alert");
+      card.append(err);
+    }
+
+    if (linked) mode = "signin"; // já vinculada: só trocar de conta / reset
+    // Modos: criar (vincula preservando) x entrar (troca de conta).
+    const tabs = el("div", "rz-soc-account-tabs");
+    tabs.setAttribute("role", "tablist");
+    const tabDefs: ["create" | "signin", string][] = linked
+      ? [["signin", "Entrar com outra conta"]]
+      : [["create", "Criar conta com email"], ["signin", "Entrar com minha conta do celular"]];
+    for (const [id, label] of tabDefs) {
+      const t = el("button", `rz-soc-tab rz-soc-focus${mode === id ? " on" : ""}`, label);
+      t.type = "button";
+      t.setAttribute("role", "tab");
+      t.setAttribute("aria-selected", String(mode === id));
+      t.disabled = busy;
+      t.addEventListener("click", () => {
+        if (mode !== id) { mode = id; error = ""; understood = false; paint(); }
+      });
+      tabs.append(t);
+    }
+    card.append(tabs);
+
+    if (mode === "create") {
+      card.append(el("p", "rz-soc-account-help",
+        "Vincula o email à conta que já está neste PC: amigos, posts e perfil daqui continuam os mesmos. " +
+        "Depois, no celular, entre com o mesmo email e senha para ver tudo junto."));
+    } else {
+      const warn = el("div", "rz-soc-account-warn");
+      warn.append(el("b", "", "Atenção: isto troca a conta deste PC"),
+        el("p", "", "Você passa a usar a conta do celular aqui: amigos, posts, chats e perfil de lá. " +
+          "A conta anônima atual deste PC fica para trás e não se mistura com a do celular — " +
+          "o que foi feito só nela (amigos/posts daqui) não vem junto e não dá para voltar a ela neste PC."));
+      card.append(warn);
+    }
+
+    const form = el("div", "rz-soc-account-form");
+    const emailLabel = el("label", "rz-soc-account-field", "Email");
+    const emailInput = el("input");
+    emailInput.type = "email";
+    emailInput.autocomplete = "username";
+    emailInput.inputMode = "email";
+    emailInput.placeholder = "voce@email.com";
+    emailInput.value = email;
+    emailInput.disabled = busy;
+    emailInput.setAttribute("aria-label", "Email da conta da comunidade");
+    emailInput.addEventListener("input", () => { email = emailInput.value; });
+    emailLabel.append(emailInput);
+
+    const passLabel = el("label", "rz-soc-account-field", "Senha");
+    const passInput = el("input");
+    passInput.type = "password";
+    passInput.autocomplete = mode === "create" ? "new-password" : "current-password";
+    passInput.placeholder = mode === "create" ? "Pelo menos 6 caracteres" : "Sua senha do app";
+    passInput.disabled = busy;
+    passInput.setAttribute("aria-label", "Senha da conta da comunidade");
+    passLabel.append(passInput);
+    form.append(emailLabel, passLabel);
+
+    let confirmInput: HTMLInputElement | null = null;
+    if (mode === "create") {
+      const confirmLabel = el("label", "rz-soc-account-field", "Confirmar senha");
+      confirmInput = el("input");
+      confirmInput.type = "password";
+      confirmInput.autocomplete = "new-password";
+      confirmInput.placeholder = "Repita a senha";
+      confirmInput.disabled = busy;
+      confirmInput.setAttribute("aria-label", "Confirmar a senha");
+      confirmLabel.append(confirmInput);
+      form.append(confirmLabel);
+    }
+
+    let understandBox: HTMLInputElement | null = null;
+    if (mode === "signin" && !linked) {
+      const label = el("label", "rz-soc-account-check");
+      understandBox = el("input");
+      understandBox.type = "checkbox";
+      understandBox.checked = understood;
+      understandBox.disabled = busy;
+      label.append(understandBox,
+        el("span", "", "Entendi: a conta anônima deste PC fica para trás, sem mescla."));
+      form.append(label);
+    }
+
+    const actions = el("div", "rz-soc-account-actions");
+    const submit = el("button", "rz-soc-mini rz-soc-focus",
+      busy ? "Aguarde…"
+        : mode === "create" ? "Criar conta e vincular este PC"
+        : linked ? "Entrar com esta conta" : "Entrar e trocar para a conta do celular");
+    submit.type = "button";
+    const forgot = el("button", "rz-soc-account-link rz-soc-focus", "Esqueci a senha");
+    forgot.type = "button";
+    forgot.disabled = busy;
+    actions.append(submit, forgot);
+    form.append(actions);
+    card.append(form);
+
+    const validEmail = (): string => {
+      const value = emailInput.value.trim().toLowerCase();
+      email = emailInput.value;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        error = "Digite um email válido, por exemplo voce@email.com.";
+        notice = "";
+        paint();
+        return "";
+      }
+      return value;
+    };
+
+    understandBox?.addEventListener("change", () => {
+      understood = !!understandBox?.checked;
+      submit.disabled = busy || (mode === "signin" && !linked && !understood);
+    });
+    submit.disabled = busy || (mode === "signin" && !linked && !understood);
+
+    const doSubmit = async (): Promise<void> => {
+      if (busy) return;
+      const value = validEmail();
+      if (!value) return;
+      const password = passInput.value;
+      if (password.length < 6) {
+        error = "A senha precisa ter pelo menos 6 caracteres.";
+        notice = "";
+        paint();
+        return;
+      }
+      if (mode === "create" && confirmInput && confirmInput.value !== password) {
+        error = "As senhas não são iguais. Confira e tente de novo.";
+        notice = "";
+        paint();
+        return;
+      }
+      busy = true;
+      error = "";
+      notice = "";
+      paint();
+      try {
+        if (mode === "create") {
+          await linkEmailAccount(value, password);
+          busy = false;
+          afterChange("Conta criada e vinculada a este PC. No celular, entre com o mesmo email e senha para juntar tudo.");
+        } else {
+          await signInEmailAccount(value, password);
+          busy = false;
+          mode = "signin";
+          afterChange("Pronto: este PC agora está na conta do celular — amigos, posts e perfil de lá.");
+        }
+      } catch (e) {
+        busy = false;
+        error = e instanceof SocialError ? e.message
+          : "Não deu certo agora. Confira a conexão e tente de novo.";
+        paint(); // campos de senha nascem vazios de novo
+      }
+    };
+    submit.addEventListener("click", () => { void doSubmit(); });
+    for (const input of [emailInput, passInput, confirmInput]) {
+      input?.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); void doSubmit(); }
+      });
+    }
+
+    forgot.addEventListener("click", async () => {
+      if (busy) return;
+      const value = validEmail();
+      if (!value) return;
+      busy = true;
+      error = "";
+      notice = "";
+      paint();
+      try {
+        await sendPasswordReset(value);
+        busy = false;
+        notice = "Se existir conta com esse email, enviamos um link para redefinir a senha. " +
+          "Confira a caixa de entrada (e o spam) e depois entre aqui com a senha nova.";
+        paint();
+      } catch (e) {
+        busy = false;
+        error = e instanceof SocialError ? e.message
+          : "Não deu para enviar o email de redefinição. Tente de novo.";
+        paint();
+      }
+    });
+
+    if (!busy) emailInput.focus();
+  };
+
+  const load = async (): Promise<void> => {
+    loading = true;
+    loadError = "";
+    paint();
+    try {
+      const st = await fetchAccountState(true);
+      if (!overlay.isConnected) return;
+      mode = st.known && st.linked ? "signin" : "create";
+      loading = false;
+      paint();
+    } catch (e) {
+      if (!overlay.isConnected) return;
+      loading = false;
+      loadError = e instanceof SocialError ? e.message
+        : "Não foi possível consultar a conta agora. Confira a conexão e tente de novo.";
+      paint();
+    }
+  };
+  void load();
 }
 
 function searchRow(placeholder: string, onInput: (q: string) => void): HTMLElement {
@@ -578,10 +1169,12 @@ function searchRow(placeholder: string, onInput: (q: string) => void): HTMLEleme
 }
 
 // ---------- publicar: composer do feed + foto ----------
-/** Nome que vai no post/comentário: o nome social atual (o mesmo que
- *  loadBundle publica em users/{uid}), nunca um nome inventado. */
+/** Nome que vai no post/comentário/chamada: o nome do perfil social
+ *  (users/{uid} — o do celular, se vinculado); o nick local só entra
+ *  quando o perfil ainda não tem nome. Nunca um nome inventado. */
 const authorName = (opts: SocialOpts, b: Bundle): string =>
-  opts.displayName.trim().slice(0, 60) || userName(b, b.me);
+  sVal(b.users.get(b.me) ?? { id: b.me, f: {} }, "name").trim().slice(0, 60)
+  || opts.displayName.trim().slice(0, 60) || "Jogador";
 
 /**
  * Foto do post igual ao mobile: lado maior até 1024px, JPEG ~0.6 e
@@ -746,7 +1339,7 @@ function renderFeed(opts: SocialOpts, b: Bundle, mine: number): void {
     tabs.append(t);
   }
   const feed = el("div", "rz-soc-feed");
-  main.append(identityNote(b), postComposer(opts, b, feed, mine), tabs,
+  main.append(identityNote(opts, b), postComposer(opts, b, feed, mine), tabs,
     searchRow("Buscar posts ou pessoas…", () => paintFeed(opts, b, feed, mine)), feed);
   paintFeed(opts, b, feed, mine);
 
@@ -1020,7 +1613,7 @@ function renderFriends(opts: SocialOpts, b: Bundle, mine: number): void {
   const wrap = el("div", "rz-soc-main rz-soc-narrow");
   body.replaceChildren(wrap);
   const list = el("div", "rz-soc-list");
-  wrap.append(identityNote(b),
+  wrap.append(identityNote(opts, b),
     searchRow("Buscar pessoas…", () => paintFriends(opts, b, list, mine)), list);
   paintFriends(opts, b, list, mine);
   void loadUnreadBadges(b, mine); // badges de não lidas, sem travar a lista
@@ -1188,6 +1781,10 @@ async function renderChat(kind: SocialKind, opts: SocialOpts, b: Bundle, other: 
   let typingActive = false;
   let lastTypingSent = 0;
   let statusTimer = 0;
+  let myReactions = new Map<string, string>();
+  let otherReactions = new Map<string, string>();
+  let reactOpenId = ""; // mensagem com o seletor de emoji aberto
+  let reactBusy = false;
 
   const nearBottom = (): boolean =>
     list.scrollHeight - list.scrollTop - list.clientHeight < 140;
@@ -1222,7 +1819,9 @@ async function renderChat(kind: SocialKind, opts: SocialOpts, b: Bundle, other: 
     let lastMineAt = 0;
     for (const m of arr) if (sVal(m, "from") === b.me) lastMineAt = Math.max(lastMineAt, tVal(m, "at"));
     const seen = lastMineAt > 0 && otherRead >= lastMineAt ? "1" : "0";
-    return arr.map((m) => `${m.id}:${tVal(m, "at")}`).join("|") + "#" + seen;
+    const reacts = arr.map((m) =>
+      `${myReactions.get(m.id) ?? ""}${otherReactions.get(m.id) ?? ""}`).join(",");
+    return arr.map((m) => `${m.id}:${tVal(m, "at")}`).join("|") + "#" + seen + "#" + reacts;
   };
 
   const paint = (mode: "bottom" | "auto", wasNear: boolean, grew: boolean): void => {
@@ -1272,7 +1871,80 @@ async function renderChat(kind: SocialKind, opts: SocialOpts, b: Bundle, other: 
         input.focus();
       });
       meta.append(replyBtn);
+      // Reagir (parte 4): seletor com poucos emojis; tocar de novo no
+      // mesmo emoji remove a minha reação. Grava só no meu users/{uid}.
+      const reactBtn = el("button", "rz-soc-chat-replybtn rz-soc-focus", "Reagir");
+      reactBtn.type = "button";
+      reactBtn.setAttribute("aria-label", `Reagir à mensagem de ${fromMe ? "você" : name}`);
+      reactBtn.setAttribute("aria-expanded", String(reactOpenId === m.id));
+      reactBtn.addEventListener("click", () => {
+        reactOpenId = reactOpenId === m.id ? "" : m.id;
+        paint("auto", nearBottom(), false);
+      });
+      meta.append(reactBtn);
       bubble.append(meta);
+      const mineEmoji = myReactions.get(m.id);
+      const otherEmoji = otherReactions.get(m.id);
+      if (mineEmoji || otherEmoji) {
+        const chips = el("div", "rz-soc-chat-reactions");
+        if (mineEmoji && mineEmoji === otherEmoji) {
+          const chip = el("span", "rz-soc-chat-reaction mine", `${mineEmoji} 2`);
+          chip.title = `Você e ${name} reagiram com ${mineEmoji}`;
+          chips.append(chip);
+        } else {
+          if (mineEmoji) {
+            const chip = el("span", "rz-soc-chat-reaction mine", mineEmoji);
+            chip.title = `Você reagiu com ${mineEmoji}`;
+            chips.append(chip);
+          }
+          if (otherEmoji) {
+            const chip = el("span", "rz-soc-chat-reaction", otherEmoji);
+            chip.title = `${name} reagiu com ${otherEmoji}`;
+            chips.append(chip);
+          }
+        }
+        bubble.append(chips);
+      }
+      if (reactOpenId === m.id) {
+        const picker = el("div", "rz-soc-chat-reactpicker");
+        picker.setAttribute("role", "group");
+        picker.setAttribute("aria-label", "Escolher reação");
+        for (const emoji of REACTION_EMOJIS) {
+          const pick = el("button",
+            `rz-soc-chat-reactpick rz-soc-focus${mineEmoji === emoji ? " on" : ""}`, emoji);
+          pick.type = "button";
+          pick.disabled = reactBusy;
+          pick.setAttribute("aria-label",
+            mineEmoji === emoji ? `Remover reação ${emoji}` : `Reagir com ${emoji}`);
+          pick.addEventListener("click", async () => {
+            if (reactBusy) return;
+            const previous = myReactions.get(m.id);
+            const next = previous === emoji ? undefined : emoji;
+            reactBusy = true;
+            if (next) myReactions.set(m.id, next); else myReactions.delete(m.id);
+            reactOpenId = "";
+            lastSig = signature(msgs);
+            paint("auto", nearBottom(), false);
+            try {
+              const uid = await ensureAuth();
+              if (uid !== b.me)
+                throw new SocialError("auth", "A sessão da comunidade mudou. Abra a conversa de novo.");
+              if (next) await commitOwnField(uid, `reactions.${m.id}`, { stringValue: next });
+              else await clearOwnMapField(uid, "reactions", m.id);
+            } catch (e) {
+              if (previous) myReactions.set(m.id, previous); else myReactions.delete(m.id);
+              lastSig = signature(msgs);
+              if (token === chatToken) paint("auto", nearBottom(), false);
+              opts.toast(e instanceof SocialError ? e.message
+                : "Não deu para reagir agora. Tente de novo.");
+            } finally {
+              reactBusy = false;
+            }
+          });
+          picker.append(pick);
+        }
+        bubble.append(picker);
+      }
       row.append(bubble);
       list.append(row);
     });
@@ -1291,18 +1963,22 @@ async function renderChat(kind: SocialKind, opts: SocialOpts, b: Bundle, other: 
   };
 
   const fetchChat = async (first = false): Promise<void> => {
-    const [freshDesc, otherDoc] = await Promise.all([
+    const [freshDesc, otherDoc, meDoc] = await Promise.all([
       runQuery("msgs", {
         parent: `friendships/${pair}`, orderField: "at", orderDir: "DESCENDING", limit: 100,
       }),
-      getDoc(`users/${other}`, ["name", "color", "seen", "playingGame", "playingAt", "typing", "read"]),
+      getDoc(`users/${other}`,
+        ["name", "color", "seen", "playingGame", "playingAt", "typing", "read", "reactions"]),
+      getDoc(`users/${b.me}`, ["reactions"]).catch(() => null),
     ]);
     if (token !== chatToken || mine !== seq) return;
     if (otherDoc) {
       const old = b.users.get(other);
       b.users.set(other, { id: other, f: { ...(old?.f ?? {}), ...otherDoc.f } });
       otherRead = mapTime(otherDoc, "read", pair);
+      otherReactions = reactionsOf(otherDoc);
     }
+    if (meDoc) myReactions = reactionsOf(meDoc);
     updateStatus();
     const fresh = [...freshDesc].reverse(); // desc do servidor -> cronológica
     // Mensagem minha recém-enviada que o polling ainda não viu não some.
@@ -2227,13 +2903,16 @@ async function checkIncomingCalls(): Promise<void> {
   if (callWatcherBusy || !myUid) return;
   if (callState && !callState.ended) return; // ocupado: não toca por cima
   callWatcherBusy = true;
+  const gen = authGen;
   try {
     const uid = await ensureAuth();
+    if (gen !== authGen || uid !== myUid) return; // conta trocou no meio
     if (callState && !callState.ended) return;
     const docs = await runQuery("calls", {
       whereField: "users", whereOp: "ARRAY_CONTAINS", whereValue: uid,
       limit: 10, select: CALL_FIELDS,
     });
+    if (gen !== authGen || uid !== myUid) return;
     if (callState && !callState.ended) return;
     const now = Date.now();
     const doc = docs.find((d) => {

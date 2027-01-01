@@ -15,7 +15,7 @@ import { openSignupGuide } from "./signup.js";
 import { coverFallbacks, coverInitials, coverHue } from "../core/catalog.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
-import { renderSocialPage, socialConfigured, startSocialCalls, startSocialPresence } from "./social.js";
+import { openSocialAccount, refreshSocialAccountState, renderSocialPage, socialAccountSummary, startSocialCalls, startSocialPresence } from "./social.js";
 
 const api: MobileApi = window.gfn;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -534,11 +534,7 @@ function setPage(p: Page) {
   if (p === "community" || p === "friends") {
     // Comunidade/Amigos (parte 2): Firebase do mobile via social.ts.
     // Nao toca no login NVIDIA nem no iniciar jogos.
-    void renderSocialPage(p, {
-      displayName: displayName(),
-      colorIndex: Number(kvGet(AV_KEYS.color)) || 0,
-      toast,
-    });
+    void renderSocialPage(p, socialOpts());
     return;
   }
   libMode = p === "lib" ? "mine" : "catalog";
@@ -559,6 +555,30 @@ $("nav-support").addEventListener("click", () => toast("Suporte do RYZEN: em bre
 // conta social existe (primeira visita a Comunidade/Amigos).
 startSocialPresence();
 startSocialCalls();
+// Conta social (parte 4): mesmo diálogo da Comunidade, aberto do perfil
+// próprio e de Configurações. Não toca no login NVIDIA nem em jogar.
+const socialOpts = () => ({
+  displayName: displayName(),
+  colorIndex: Number(kvGet(AV_KEYS.color)) || 0,
+  toast,
+});
+function paintSocialAccountState() {
+  const summary = socialAccountSummary();
+  const set = document.getElementById("set-social-state");
+  if (set) set.textContent = summary;
+  const prof = document.getElementById("rz-prof-social-state");
+  if (prof) prof.textContent = summary;
+  // Atualiza com o estado real (lookup) se já existe conta neste PC,
+  // sem criar conta de quem nunca abriu a Comunidade.
+  void refreshSocialAccountState().then((fresh) => {
+    const s2 = document.getElementById("set-social-state");
+    if (s2) s2.textContent = fresh;
+    const p2 = document.getElementById("rz-prof-social-state");
+    if (p2) p2.textContent = fresh;
+  }).catch(() => undefined);
+}
+$("rz-prof-social").addEventListener("click", () =>
+  openSocialAccount(socialOpts(), paintSocialAccountState));
 $("rz-search").addEventListener("click", () => { setPage("store"); $<HTMLInputElement>("search").focus(); });
 $("rz-friends").addEventListener("click", () => setPage("friends"));
 $("rz-notif").addEventListener("click", () => toast("Nenhuma notificação nova."));
@@ -588,6 +608,7 @@ async function renderProfile() {
   $("rz-stat-recent").textContent = String(recents.length);
   $("rz-stat-sess").textContent = String(Number(kvGet("skypro.sessN")) || 0);
   $("rz-stat-lib").textContent = signedIn && mineCache ? String(mineCache.length) : "—";
+  paintSocialAccountState();
   // Banner: arte real do ultimo jogo jogado (ou do primeiro favorito); sem arte, gradiente do tema.
   const bannerGame = recents.find((g) => g.imageUrl) ?? favs.find((g) => g.imageUrl);
   const bannerImg = $<HTMLImageElement>("rz-prof-banner-img");
@@ -953,9 +974,7 @@ function fillAccountSystem() {
     : "Desconectado neste aparelho";
   $<HTMLButtonElement>("set-acc-login").hidden = signedIn;
   $<HTMLButtonElement>("btn-logout").hidden = !signedIn;
-  $("set-social-state").textContent = socialConfigured()
-    ? "Ligado ao Firebase do app: Comunidade e Amigos usam a conta social deste aparelho"
-    : "Aguardando a chave pública do app Web do Firebase: Comunidade e Amigos mostram o estado, sem dados inventados";
+  paintSocialAccountState();
   const sysRow = (btnId: string, noteId: string, targetId: string, onNote: string, offNote: string) => {
     const btn = $<HTMLButtonElement>(btnId);
     const available = !!document.getElementById(targetId);
@@ -971,6 +990,10 @@ function fillAccountSystem() {
 }
 $("set-acc-login").addEventListener("click", () => { closeDialog(dlg, "cancel"); setPage("acc"); $<HTMLButtonElement>("btn-login").click(); });
 $("set-social-go").addEventListener("click", () => { closeDialog(dlg, "cancel"); setPage("community"); });
+$("set-social-account").addEventListener("click", () => {
+  closeDialog(dlg, "cancel");
+  openSocialAccount(socialOpts(), paintSocialAccountState);
+});
 // Rede/sistema: reaproveita as telas que já existem (src/desktop injeta os botões).
 const openSys = (id: string) => () => document.getElementById(id)?.click();
 $("set-sys-wifi").addEventListener("click", openSys("btn-wifi"));

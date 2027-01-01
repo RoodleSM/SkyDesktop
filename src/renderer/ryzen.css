@@ -760,3 +760,65 @@ button.big { background: var(--accent); box-shadow: 0 10px 28px color-mix(in srg
 .rz-soc-call-act.ghost { background: #ffffff14; color: var(--ink); }
 .rz-soc-call-act:disabled { opacity: .5; cursor: wait; }
 .rz-soc-call-audio { display: none; }
+
+/* conta social / vínculo PC <-> celular (parte 4) + reações no chat */
+.rz-soc-note .rz-soc-mini { margin-top: 12px; }
+.rz-soc-account-overlay { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center;
+  padding: 24px; box-sizing: border-box; background: #05060ab8; backdrop-filter: blur(6px); overflow-y: auto; }
+.rz-soc-account-card { width: min(560px, calc(100vw - 48px)); box-sizing: border-box;
+  background: var(--glass, var(--card)); border: 1px solid var(--rim); border-radius: 24px;
+  padding: 28px; box-shadow: 0 24px 64px #000000cc; display: flex; flex-direction: column; gap: 16px; }
+.rz-soc-account-head { display: flex; align-items: flex-start; gap: 16px; }
+.rz-soc-account-headtx { flex: 1; min-width: 0; }
+.rz-soc-account-headtx h3 { margin: 0; font-size: 24px; font-weight: 800; color: var(--ink); }
+.rz-soc-account-headtx p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: var(--ink-soft); }
+.rz-soc-account-close { flex: none; width: 40px; height: 40px; border-radius: 50%;
+  background: #ffffff10; border: 1px solid var(--rim); color: var(--ink); font-size: 20px; cursor: pointer; }
+.rz-soc-account-status { padding: 16px 18px; border-radius: 16px; background: #ffffff08;
+  border: 1px solid var(--rim); }
+.rz-soc-account-status.on { background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.rz-soc-account-status b { font-size: 15.5px; color: var(--ink); }
+.rz-soc-account-status p { margin: 5px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-soft); }
+.rz-soc-account-ok { margin: 0; padding: 13px 16px; border-radius: 14px; font-size: 14px; line-height: 1.55;
+  color: var(--ink); background: color-mix(in srgb, #1faa6b 16%, var(--card));
+  border: 1px solid color-mix(in srgb, #1faa6b 50%, transparent); }
+.rz-soc-account-tabs { display: flex; gap: 9px; flex-wrap: wrap; }
+.rz-soc-account-help { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink-soft); }
+.rz-soc-account-warn { padding: 15px 18px; border-radius: 16px;
+  background: color-mix(in srgb, #ff8a3d 12%, var(--card));
+  border: 1px solid color-mix(in srgb, #ff8a3d 48%, transparent); }
+.rz-soc-account-warn b { font-size: 15px; color: var(--ink); }
+.rz-soc-account-warn p { margin: 5px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-soft); }
+.rz-soc-account-form { display: flex; flex-direction: column; gap: 13px; }
+.rz-soc-account-field { display: flex; flex-direction: column; gap: 7px;
+  font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.rz-soc-account-field input { height: 50px; box-sizing: border-box; padding: 0 16px; border-radius: 14px;
+  background: #0d0f18; border: 1px solid var(--rim); color: var(--ink); font: inherit; font-size: 15.5px; outline: 0; }
+.rz-soc-account-field input::placeholder { color: var(--ink-soft); }
+.rz-soc-account-field input:focus-visible { border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
+.rz-soc-account-field input:disabled { opacity: .55; }
+.rz-soc-account-check { display: flex; align-items: flex-start; gap: 11px; cursor: pointer;
+  font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+.rz-soc-account-check input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--accent); }
+.rz-soc-account-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 2px; }
+.rz-soc-account-actions .rz-soc-mini { height: 48px; padding: 0 26px; border-radius: 24px; font-size: 15px; }
+.rz-soc-account-link { background: none; border: 0; padding: 8px 6px; border-radius: 10px;
+  color: var(--accent); font-size: 14px; font-weight: 700; cursor: pointer; }
+.rz-soc-account-link:disabled { opacity: .5; cursor: wait; }
+.rz-prof-soon .rz-soc-mini { margin-top: 14px; }
+.rz-soc-chat-reactions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.rz-soc-chat-reaction { padding: 3px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3;
+  background: #ffffff14; border: 1px solid var(--rim); }
+.rz-soc-chat-reaction.mine { border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.rz-soc-chat-row.mine .rz-soc-chat-reaction { background: #00000026; border-color: #ffffff55; }
+.rz-soc-chat-row.mine .rz-soc-chat-reaction.mine { border-color: #ffffff; background: #ffffff2e; }
+.rz-soc-chat-reactpicker { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; padding: 8px;
+  border-radius: 14px; background: #00000030; border: 1px solid var(--rim); }
+.rz-soc-chat-reactpick { width: 42px; height: 42px; border-radius: 50%; border: 1px solid transparent;
+  background: #ffffff10; font-size: 20px; cursor: pointer; padding: 0; }
+.rz-soc-chat-reactpick.on { border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.rz-soc-chat-reactpick:disabled { opacity: .5; cursor: wait; }
