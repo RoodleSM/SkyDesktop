@@ -1,41 +1,131 @@
 #!/bin/sh
-# Roda dentro do sistema recém-instalado (pelo Calamares).
-# Objetivo: o PC instalado liga direto no SKYPRO, igual ao modo ao vivo, e o login fica salvo no disco.
-set -e
+# Roda dentro do sistema recem-instalado (pelo Calamares, via shellprocess).
+# Objetivo: qualquer pessoa instala e, no primeiro boot, a interface do RYZEN
+# sobe sozinha -- sem terminal e sem comandos manuais.
+# Por isso este script e defensivo: registra tudo em log, nao aborta a
+# instalacao por causa de passo opcional e garante sessao/autologin do
+# usuario instalado por varios caminhos (nao depende do usuario "sky" do live).
+mkdir -p /var/log 2>/dev/null
+exec >>/var/log/skyos-post-install.log 2>&1
+echo "=== skyos-post-install $(date) ==="
+set -x
 
-# Descobre o usuário criado no instalador (primeiro UID 1000+ que não seja "sky" do modo ao vivo).
+# Usuario criado no instalador: primeiro UID 1000+ que nao seja o "sky" do live.
+# Se a pessoa escolheu o nome "sky" (ou algo inesperado), usa o proprio sky.
 U=$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $1!="sky"{print $1; exit}')
 [ -n "$U" ] || U=sky
-
-# Autologin no tty1..tty6 para esse usuário.
-mkdir -p /etc/systemd/system/getty@.service.d
-cat > /etc/systemd/system/getty@.service.d/autologin.conf <<EOF
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty -o '-p -f -- \\u' --noclear --autologin $U %I \$TERM
-EOF
-
-# O .bash_profile do sistema ao vivo abre o Cage no tty1; copia para o usuário novo.
 H=$(getent passwd "$U" | cut -d: -f6)
-if [ -f /home/sky/.bash_profile ] && [ "$U" != sky ]; then
-	cp /home/sky/.bash_profile "$H/.bash_profile"
-	chown "$U:$U" "$H/.bash_profile"
+[ -n "$H" ] || H="/home/$U"
+echo "usuario instalado: $U home: $H"
+
+# Home garantida e do usuario (o Calamares cria, mas nao dependemos disso).
+mkdir -p "$H" "$H/.cache" 2>/dev/null
+# .bash_profile escrito direto aqui (nao copia de /home/sky: ele pode nao ter
+# sido copiado pelo unpackfs ou o usuario pode ter outro nome).
+cat > "$H/.bash_profile" <<'PROFILE'
+# RYZEN: no tty1 abre a interface em tela cheia; no tty2, o gerenciador de Wi-Fi.
+# Vale igual no modo ao vivo e no sistema instalado (usuario criado no Calamares).
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+	case "$(tty)" in
+		/dev/tty1)
+			# Sem XDG_RUNTIME_DIR o sway nem abre; garante um, caso o logind falhe.
+			if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+				XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
+				mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+				export XDG_RUNTIME_DIR
+			fi
+			# Tenta o sway algumas vezes (GPU/driver pode demorar a subir no 1o boot
+			# instalado); se nao for, cai no Cage. Nunca fica so tela preta sem aviso.
+			tries=0
+			while [ "$tries" -lt 3 ]; do
+				sway -c /etc/skyos/sway.conf && break
+				tries=$((tries + 1))
+				sleep 2
+			done
+			if [ "$tries" -ge 3 ]; then
+				cage -d -s -- /usr/local/bin/skyos-session
+			fi
+			echo
+			echo "A interface do RYZEN foi encerrada. Para tentar de novo:"
+			echo "  sway -c /etc/skyos/sway.conf"
+			echo "Registro da sessao: ~/.cache/skyos-session.log"
+			;;
+		/dev/tty2) exec /usr/local/bin/skyos-wifi ;;
+	esac
 fi
-for g in audio video input render plugdev netdev bluetooth sudo; do
-	getent group "$g" >/dev/null && usermod -aG "$g" "$U" || true
+PROFILE
+touch "$H/.hushlogin" 2>/dev/null
+chown -R "$U:$U" "$H" 2>/dev/null
+chmod 755 "$H" 2>/dev/null
+
+# Shell de login tem que ser bash (e ele que le o .bash_profile) e a conta
+# nao pode estar travada, senao o autologin e recusado pelo PAM.
+usermod -s /bin/bash "$U" 2>/dev/null
+passwd -u "$U" 2>/dev/null
+for g in audio video input render plugdev netdev bluetooth sudo seat _seatd; do
+	getent group "$g" >/dev/null && usermod -aG "$g" "$U" 2>/dev/null
 done
-# sudo sem senha para o instalador/Wi-Fi do app, como no modo ao vivo.
+# sudo sem senha para Wi-Fi/instalador do app, como no modo ao vivo.
+mkdir -p /etc/sudoers.d
 echo "$U ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/skyos
 chmod 440 /etc/sudoers.d/skyos
 
-# Remove o usuário e o que só serve ao vivo.
-if [ "$U" != sky ] && getent passwd sky >/dev/null; then
-	userdel -r sky 2>/dev/null || true
-fi
-rm -f /etc/live/config.conf 2>/dev/null || true
-apt-get -y purge live-boot live-config live-config-systemd calamares calamares-settings-debian 2>/dev/null || true
-rm -f /usr/local/bin/skyos-installer
+# Autologin explicito por terminal (tty1 = interface, tty2 = Wi-Fi).
+# Nao usar so o drop-in de template getty@.service.d: o drop-in especifico
+# getty@tty2.service.d que vem na imagem (autologin "sky", do live) tem
+# precedencia sobre o template e apontaria para um usuario apagado.
+# Remove restos do live-config e escreve os nossos por cima.
+rm -f /etc/systemd/system/getty@tty1.service.d/live-config*.conf \
+      /etc/systemd/system/getty@tty2.service.d/live-config*.conf \
+      /etc/systemd/system/getty@.service.d/live-config*.conf \
+      /etc/systemd/system/getty@.service.d/autologin.conf 2>/dev/null
+for t in tty1 tty2; do
+	mkdir -p "/etc/systemd/system/getty@$t.service.d"
+	cat > "/etc/systemd/system/getty@$t.service.d/autologin.conf" <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty -o '-p -f -- \\\\u' --noclear --autologin $U %I \$TERM
+EOF
+done
+systemctl unmask getty@tty1.service getty@tty2.service 2>/dev/null
+systemctl enable getty@tty1.service getty@tty2.service 2>/dev/null
+# Sem display manager: o alvo padrao e multi-user (o getty do tty1 sobe a
+# interface). Se algum modulo tiver posto graphical.target, corrige aqui,
+# pois este passo roda depois do services-systemd.
+systemctl set-default multi-user.target 2>/dev/null
+systemctl disable sddm.service lightdm.service gdm.service gdm3.service 2>/dev/null
+systemctl enable NetworkManager.service bluetooth.service seatd.service 2>/dev/null
+systemctl disable NetworkManager-wait-online.service 2>/dev/null
+# Servicos do usuario (pipewire/dbus) sobem mesmo sem login grafico.
+mkdir -p /var/lib/systemd/linger 2>/dev/null
+touch "/var/lib/systemd/linger/$U" 2>/dev/null
 
-# Garante os serviços.
-systemctl enable NetworkManager.service bluetooth.service || true
+# App executavel e sandbox do Chromium com SUID (o unpackfs pode perder o bit).
+chmod 755 /usr/local/bin/skyos-session /usr/local/bin/skyos-ctl /usr/local/bin/skyos-wifi \
+          /usr/local/bin/skyos-browser /usr/local/bin/skyos-criar-save 2>/dev/null
+for d in /opt/RYZEN /opt/SKYPRO; do
+	[ -f "$d/chrome-sandbox" ] && chmod 4755 "$d/chrome-sandbox"
+	[ -f "$d/skypro" ] && chmod 755 "$d/skypro"
+	[ -f "$d/RYZEN" ] && chmod 755 "$d/RYZEN"
+done
+
+# machine-id/dbus: sem isso a sessao do usuario pode falhar ao subir.
+if [ ! -s /etc/machine-id ]; then
+	systemd-machine-id-setup 2>/dev/null
+fi
+mkdir -p /var/lib/dbus 2>/dev/null
+[ -e /var/lib/dbus/machine-id ] || ln -s /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null
+
+# Remove o usuario e o que so serve ao vivo (depois de ja ter garantido tudo
+# para o usuario instalado; nada acima depende do /home/sky).
+if [ "$U" != sky ] && getent passwd sky >/dev/null; then
+	userdel -r sky 2>/dev/null
+fi
+rm -f /etc/live/config.conf /usr/local/bin/skyos-installer 2>/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get -y purge live-boot live-config live-config-systemd calamares calamares-settings-debian 2>/dev/null
+
+echo "=== skyos-post-install fim $(date) ==="
+sync
+# Nunca derruba a instalacao: os passos seguintes do Calamares (initramfs,
+# grub, bootloader) precisam rodar mesmo se algo opcional falhou aqui.
 exit 0
