@@ -37,6 +37,9 @@ const FS_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT
 const VAULT_KEY = "ryzen.social.v1";
 const AVATAR_COLORS = ["#0a84ff", "#7c5cff", "#e0457b", "#ff8a3d", "#1faa6b", "#4a4f66"]; // kAvatarColors do mobile
 
+/** O Firebase já foi configurado neste build? (só o estado; a chave não sai daqui) */
+export const socialConfigured = (): boolean => FIREBASE_API_KEY.length > 0;
+
 export type SocialKind = "community" | "friends";
 export interface SocialOpts { displayName: string; colorIndex: number; toast: (msg: string) => void }
 

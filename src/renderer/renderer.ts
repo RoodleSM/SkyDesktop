@@ -15,7 +15,7 @@ import { openSignupGuide } from "./signup.js";
 import { coverFallbacks, coverInitials, coverHue } from "../core/catalog.js";
 import { createQuickMenu, qmEl, QM_ICONS, type QmContent, type QmItem, type QmPanel } from "./quickmenu.js";
 import { isGuidePressed, type PadLike } from "./gamepad.js";
-import { renderSocialPage } from "./social.js";
+import { renderSocialPage, socialConfigured } from "./social.js";
 
 const api: MobileApi = window.gfn;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -500,7 +500,7 @@ async function renderMine() {
     showGrid(games, "Biblioteca", libCard);
     if (!games.length) $("library-status").textContent = q ? "Nada encontrado para essa busca."
       : libChip === "favs" ? "Nenhum favorito ainda. Clique com o botão direito num jogo para favoritar."
-      : "Nenhum jogo nas contas conectadas. Vincule suas lojas em Configurações → Sobre → Contas de jogos e sincronize.";
+      : "Nenhum jogo nas contas conectadas. Vincule suas lojas em Configurações → Conta → Contas de jogos e sincronize.";
   } catch (e) {
     if (seq === searchSeq) { $("library-status").textContent = `Não foi possível carregar a biblioteca: ${cleanError(e)}`; }
   }
@@ -895,25 +895,130 @@ dlg.addEventListener("close", () => applyMotion(loadPrefs(safeKV())));
 dlg.addEventListener("cancel", (e) => { e.preventDefault(); closeDialog(dlg, "cancel"); });
 dlg.querySelector<HTMLButtonElement>('button[value="cancel"]')!.addEventListener("click", (e) => { e.preventDefault(); closeDialog(dlg, "cancel"); });
 function fillStream(s: StreamSettings) {
-  for (const k of ["resolution", "fps", "codec", "keyboardLayout"]) { const el = form.elements.namedItem(k) as HTMLSelectElement | null; if (el) el.value = String((s as any)[k]); }
+  for (const k of ["resolution", "fps", "codec", "colorQuality", "keyboardLayout", "gameLanguage"]) {
+    const el = form.elements.namedItem(k) as HTMLSelectElement | null;
+    if (!el) continue;
+    el.value = String((s as any)[k]);
+    if (!el.value) { const o = document.createElement("option"); o.value = o.textContent = String((s as any)[k]); el.append(o); el.value = o.value; } // valor salvo fora da lista: mantém, sem trocar escondido
+  }
   fillBitrate(Number(s.maxBitrateKbps) || 50000);
+  uiVal("set-gsync").checked = s.cloudGsync;
+  uiVal("set-persist").checked = s.enablePersistingInGameSettings;
 }
+
+// ---------- Configurações (parte 3): cor do tema, conta e sistema ----------
+// A cor usa a mesma chave que a interface já lia (ryzen.accent) e a variável
+// --accent: aplica na hora em toda a tela e fica salva neste aparelho.
+const ACCENT_KEY = "ryzen.accent";
+const ACCENT_DEFAULT = "#0a84ff";
+const ACCENTS: [string, string][] = [["Azul RYZEN", "#0a84ff"], ["Roxo", "#7c5cff"], ["Rosa", "#e0457b"], ["Laranja", "#ff8a3d"], ["Verde", "#1faa6b"], ["Cinza", "#4a4f66"]];
+const currentAccent = () => { const v = kvGet(ACCENT_KEY); return v && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : ACCENT_DEFAULT; };
+function applyAccent(hex: string, save = true) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
+  const v = hex.toLowerCase();
+  document.documentElement.style.setProperty("--accent", v);
+  if (save) kvSet(ACCENT_KEY, v);
+  document.querySelectorAll<HTMLElement>("#set-accent-swatches button").forEach((b) => {
+    const on = b.dataset.hex === v;
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+  });
+  const custom = document.getElementById("set-accent-custom") as HTMLInputElement | null;
+  if (custom && custom.value.toLowerCase() !== v) custom.value = v;
+  const label = document.getElementById("set-accent-hex");
+  if (label) label.textContent = v;
+}
+(function initAccent() {
+  const box = document.getElementById("set-accent-swatches");
+  if (box) for (const [name, hex] of ACCENTS) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.hex = hex; b.title = name; b.setAttribute("aria-label", `Cor do tema: ${name}`);
+    b.style.background = hex;
+    b.addEventListener("click", () => applyAccent(hex));
+    box.append(b);
+  }
+  const custom = document.getElementById("set-accent-custom") as HTMLInputElement | null;
+  custom?.addEventListener("input", () => applyAccent(custom.value));
+  applyAccent(currentAccent(), false);
+})();
+
+/** Estado real da conta NVIDIA, do perfil social e dos atalhos do sistema. */
+function fillAccountSystem() {
+  $("set-acc-state").textContent = signedIn
+    ? `Conectado como ${displayName()}${profile?.email ? ` · ${profile.email}` : ""}`
+    : "Desconectado neste aparelho";
+  $<HTMLButtonElement>("set-acc-login").hidden = signedIn;
+  $<HTMLButtonElement>("btn-logout").hidden = !signedIn;
+  $("set-social-state").textContent = socialConfigured()
+    ? "Ligado ao Firebase do app: Comunidade e Amigos usam a conta social deste aparelho"
+    : "Aguardando a chave pública do app Web do Firebase: Comunidade e Amigos mostram o estado, sem dados inventados";
+  const sysRow = (btnId: string, noteId: string, targetId: string, onNote: string, offNote: string) => {
+    const btn = $<HTMLButtonElement>(btnId);
+    const available = !!document.getElementById(targetId);
+    btn.disabled = !available;
+    $(noteId).textContent = available ? onNote : offNote;
+  };
+  sysRow("set-sys-wifi", "set-sys-wifi-note", "btn-wifi", "Redes sem fio deste aparelho", "Indisponível aqui: só no SkyOS (ISO) com Wi-Fi");
+  sysRow("set-sys-bt", "set-sys-bt-note", "btn-bt", "Controles, fones e outros acessórios", "Indisponível aqui: só no SkyOS (ISO) com Bluetooth");
+  sysRow("set-sys-browser", "set-sys-browser-note", "btn-browser", "Abre o navegador do SkyOS", "Só na ISO do SkyOS");
+  sysRow("set-sys-installer", "set-sys-installer-note", "btn-installer", "Instala o SkyOS neste aparelho (Calamares)", "Instalador (Calamares), só na ISO");
+  $<HTMLButtonElement>("set-sys-full").disabled = !api.toggleFullscreen;
+  if (!api.toggleFullscreen) $("set-sys-full-note").textContent = "Indisponível neste aparelho";
+}
+$("set-acc-login").addEventListener("click", () => { closeDialog(dlg, "cancel"); setPage("acc"); $<HTMLButtonElement>("btn-login").click(); });
+$("set-social-go").addEventListener("click", () => { closeDialog(dlg, "cancel"); setPage("community"); });
+// Rede/sistema: reaproveita as telas que já existem (src/desktop injeta os botões).
+const openSys = (id: string) => () => document.getElementById(id)?.click();
+$("set-sys-wifi").addEventListener("click", openSys("btn-wifi"));
+$("set-sys-bt").addEventListener("click", openSys("btn-bt"));
+$("set-sys-browser").addEventListener("click", openSys("btn-browser"));
+$("set-sys-installer").addEventListener("click", openSys("btn-installer"));
+$("set-sys-vol").addEventListener("click", () => {
+  if (window.dispatchEvent(new CustomEvent("skypro:volume", { cancelable: true }))) toast("Volume do sistema indisponível aqui: só no SkyOS (ISO).");
+});
+$("set-sys-full").addEventListener("click", () => api.toggleFullscreen?.());
+
+// Teclado estilo console nas Configurações: setas movem o foco (anel branco
+// no CSS), Enter confirma/alterna, Esc volta (handler de cancel já existente).
+dlg.addEventListener("keydown", (e) => {
+  const cur = document.activeElement as HTMLElement | null;
+  if (!cur || !dlg.contains(cur)) return;
+  if (e.key === "Enter" && cur.matches('input[type="checkbox"]')) { e.preventDefault(); (cur as HTMLInputElement).click(); return; }
+  if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
+  if (cur.matches("select, textarea") || (cur.matches("input") && !cur.matches('input[type="checkbox"]'))) return;
+  const items = [...dlg.querySelectorAll<HTMLElement>(".stab, .spane:not([hidden]) button, .spane:not([hidden]) select, .spane:not([hidden]) input, .sd-foot button")]
+    .filter((el) => el.offsetParent !== null && !(el as HTMLButtonElement).disabled);
+  const i = items.indexOf(cur); if (i < 0) return;
+  e.preventDefault();
+  const fwd = e.key === "ArrowDown" || e.key === "ArrowRight";
+  const next = items[Math.min(items.length - 1, Math.max(0, i + (fwd ? 1 : -1)))];
+  next?.focus(); next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+
 $("btn-settings").addEventListener("click", async () => {
   fillStream(await api.settings.get());
   fillUi(loadPrefs(safeKV()));
-  showTab("stream");
+  applyAccent(currentAccent(), false);
+  await refreshAccount();
+  fillAccountSystem();
+  showTab("look");
   dlg.showModal();
   placeTab(false);
+  dlg.querySelector<HTMLElement>(".stab.on")?.focus();
 });
-$("set-reset").addEventListener("click", () => { fillStream(DEFAULT_SETTINGS); fillUi(DEFAULT_PREFS); previewMotion(); toast("Padrões restaurados. Toque em Salvar para aplicar."); });
+$("set-reset").addEventListener("click", () => { fillStream(DEFAULT_SETTINGS); fillUi(DEFAULT_PREFS); previewMotion(); applyAccent(ACCENT_DEFAULT); toast("Padrões restaurados (a cor já foi aplicada). Toque em Salvar para aplicar o resto."); });
 form.addEventListener("submit", async (e) => {
   const action = (e.submitter as HTMLButtonElement | null)?.value;
   if (action !== "ok") return;
   e.preventDefault();                       // salva primeiro e fecha com animação
   const d = new FormData(form);
+  // Sem "codec": o motor ainda não aplica essa escolha (marcada "em breve" na
+  // tela), então o valor salvo fica como está em vez de fingir efeito.
   const partial: Partial<StreamSettings> = {
     resolution: String(d.get("resolution")), fps: Number(d.get("fps")), maxBitrateKbps: Number(d.get("maxBitrateKbps")),
-    codec: d.get("codec") as StreamSettings["codec"], keyboardLayout: String(d.get("keyboardLayout")),
+    colorQuality: d.get("colorQuality") as StreamSettings["colorQuality"],
+    cloudGsync: uiVal("set-gsync").checked,
+    keyboardLayout: String(d.get("keyboardLayout")), gameLanguage: String(d.get("gameLanguage")),
+    enablePersistingInGameSettings: uiVal("set-persist").checked,
   };
   try { await api.settings.set(partial); } catch (err) { toast(cleanError(err)); return; }
   savePrefs(safeKV(), {

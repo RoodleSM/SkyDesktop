@@ -375,3 +375,103 @@ button.big { background: var(--accent); box-shadow: 0 10px 28px color-mix(in srg
   .rz-social { padding-left: 24px; padding-right: 24px; }
   .rz-soc-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* =====================================================================
+   Configurações (parte 3): tela completa estilo console/RYZEN.
+   Mesmo diálogo e mesmos IDs de antes (login/jogar não mudam), só a cara:
+   ocupa a tela toda, seções à esquerda, linhas em card, foco com anel
+   branco + leve zoom, igual Loja/Biblioteca/Perfil/Comunidade.
+   ===================================================================== */
+#settings { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; }
+#settings::backdrop { background: var(--bg); backdrop-filter: none; }
+#settings .sd { border: 0; border-radius: 0; padding: 34px 64px 26px;
+  background: radial-gradient(80% 60% at 25% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%), var(--bg);
+  box-shadow: none; }
+#settings .sd-head { padding: 0 0 20px; gap: 16px; }
+#settings .sd-logo { width: 48px; height: 48px; border-radius: 12px;
+  box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 38%, transparent); }
+#settings .sd-head .sep { height: 42px; background: var(--rim); }
+#settings .sd-head h3 { font-size: 30px; font-weight: 800; color: var(--ink); }
+#settings .sd-head span { font-size: 14px; color: var(--ink-soft); }
+#settings .sd-body { gap: 34px; }
+#settings .sd-tabs { width: 264px; gap: 6px; padding: 2px 22px 0 0; border-right: 1px solid var(--rim); }
+#settings .stab { height: 54px; gap: 14px; padding: 0 18px; border-radius: 14px;
+  font-size: 16px; font-weight: 600; color: var(--ink-soft);
+  transition: transform .15s, border-color .15s, box-shadow .15s, background .15s, color .15s; }
+#settings .stab svg { width: 24px; height: 24px; }
+#settings .stab:hover { background: #ffffff0d; color: var(--ink); }
+#settings .stab.on { background: color-mix(in srgb, var(--accent) 22%, #11131c); color: var(--ink); font-weight: 800;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+#settings .stab.on::before { background: var(--accent); width: 4px; }
+#settings .tab-ind { right: 22px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 22%, #11131c);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+#settings .tab-ind::before { background: var(--accent); width: 4px; }
+#settings .sd-panes { padding: 4px 10px 14px 2px; scrollbar-width: thin; }
+#settings .spane { gap: 12px; max-width: 980px; }
+#settings .srow { min-height: 76px; gap: 18px; padding: 14px 22px; border-radius: 18px;
+  background: var(--card); border: 1px solid var(--rim); transition: border-color .15s; }
+#settings .srow:hover { border-color: #ffffff38; }
+#settings .si { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+#settings .si svg { width: 26px; height: 26px; }
+#settings .stx b { font-size: 16.5px; font-weight: 700; color: var(--ink); }
+#settings .stx span { font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); }
+#settings .sctl { gap: 10px; }
+#settings .sctl select { height: 46px; width: 216px; border-radius: 12px; font-size: 15px;
+  background-color: #0d0f18; border: 1px solid var(--rim); color: var(--ink); padding: 0 40px 0 16px; }
+#settings .sctl select:disabled { opacity: .45; cursor: not-allowed; }
+#settings .sctl input[type="range"] { width: 216px; accent-color: var(--accent); }
+#settings .sw { --sw-w: 52px; --sw-h: 30px; width: var(--sw-w); height: var(--sw-h); }
+#settings .sw i { background: #ffffff1a; border: 1px solid var(--rim); }
+#settings .sw i::after { top: 3px; left: 3px; width: 22px; height: 22px; }
+#settings .sw input:checked + i { background: var(--accent); border-color: var(--accent); }
+#settings .sw input:checked + i::after { transform: translateX(22px); }
+#settings .mini { height: 44px; padding: 0 22px; border-radius: 22px; font-size: 14.5px; font-weight: 700;
+  background: #0d0f18; border: 1px solid var(--rim); color: var(--ink); cursor: pointer;
+  transition: transform .15s, border-color .15s, box-shadow .15s; }
+#settings .mini:hover { border-color: #ffffff55; }
+#settings .mini:disabled { opacity: .45; cursor: not-allowed; }
+#settings .mini.danger { color: #ff8a8a; border-color: #ff8a8a55; }
+#settings .idctl { display: flex; align-items: center; gap: 10px; }
+#settings .idctl input { height: 44px; width: 150px; font-size: 15px; border-radius: 12px; padding: 0 14px;
+  background: #0d0f18; border: 1px solid var(--rim); color: var(--ink); }
+#settings .ver { font-size: 16px; font-weight: 800; color: var(--accent); }
+#settings .sd-foot { gap: 12px; padding-top: 18px; margin-top: 14px; border-top: 1px solid var(--rim); }
+#settings .sd-foot button { height: 50px; gap: 9px; padding: 0 24px; border-radius: 25px; font-size: 15px; font-weight: 700;
+  transition: transform .15s, border-color .15s, box-shadow .15s, filter .15s; }
+#settings .sd-foot button svg { width: 19px; height: 19px; }
+#settings .sd-foot .ghost { background: var(--card); border: 1px solid var(--rim); color: var(--ink); }
+#settings .sd-foot .save { background: var(--accent); border: 1px solid var(--accent); color: #ffffff; padding: 0 34px; }
+#settings .sd-foot .save:hover { filter: brightness(1.12); }
+.rz-set-hint { font-size: 13px; color: var(--ink-soft); margin-right: 6px; }
+.rz-set-hint kbd { background: #ffffff14; border: 1px solid var(--rim); border-bottom-width: 2px;
+  border-radius: 6px; padding: 1px 7px; font: inherit; font-size: 12px; color: var(--ink); }
+.rz-set-note { margin: 4px 2px 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-soft); }
+.rz-set-badge { flex: none; padding: 7px 14px; border-radius: 16px; background: #ffffff10;
+  border: 1px solid var(--rim); color: var(--ink-soft); font-size: 12.5px; font-weight: 700; }
+/* seletor de cor do tema (Aparência) */
+.rz-accent { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: flex-end; }
+.rz-swatches { display: flex; gap: 10px; }
+.rz-swatches button { width: 44px; height: 44px; border-radius: 50%; border: 2px solid #ffffff2e; cursor: pointer; padding: 0;
+  transition: transform .15s, border-color .15s, box-shadow .15s; }
+.rz-swatches button.on { border-color: #ffffff; box-shadow: 0 0 0 3px var(--card), 0 0 0 5px #ffffff; }
+.rz-custom { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.rz-custom input[type="color"] { width: 52px; height: 44px; padding: 0; border: 1px solid var(--rim); border-radius: 12px;
+  background: #0d0f18; cursor: pointer; }
+.rz-custom b { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+/* foco de console nas Configurações: anel branco + leve zoom */
+#settings .stab:focus-visible, #settings .mini:focus-visible, #settings .sd-foot button:focus-visible,
+#settings .rz-swatches button:focus-visible, #settings .rz-custom input:focus-visible {
+  border-color: #ffffff; box-shadow: 0 0 0 3px #ffffff, 0 16px 36px #000000aa; transform: scale(1.04); outline: 0; }
+#settings .sctl select:focus-visible, #settings .idctl input:focus-visible {
+  border-color: #ffffff; box-shadow: 0 0 0 3px #ffffff; outline: 0; }
+#settings .sw input:focus-visible + i { box-shadow: 0 0 0 3px #ffffff; }
+#settings .sctl input[type="range"]:focus-visible { outline: 3px solid #ffffff; outline-offset: 4px; border-radius: 8px; }
+@media (max-width: 1100px) {
+  #settings .sd { padding: 24px 24px 18px; }
+  #settings .sd-tabs { width: 76px; padding-right: 14px; }
+  #settings .stab { justify-content: center; padding: 0; }
+  #settings .stab span { display: none; }
+  #settings .tab-ind { right: 14px; }
+  .rz-set-hint { display: none; }
+}
