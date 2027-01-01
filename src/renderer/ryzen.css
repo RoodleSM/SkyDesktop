@@ -822,3 +822,12 @@ button.big { background: var(--accent); box-shadow: 0 10px 28px color-mix(in srg
 .rz-soc-chat-reactpick.on { border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .rz-soc-chat-reactpick:disabled { opacity: .5; cursor: wait; }
+
+/* Durante o jogo a interface fica quieta: nada de animação, transição ou blur
+   sobre o vídeo roubando CPU/GPU do decode em hardware modesto. */
+body.playing *, body.playing *::before, body.playing *::after {
+  animation: none !important;
+  transition: none !important;
+  backdrop-filter: none !important;
+}
+body.playing .qm-bg img { filter: brightness(.42); }

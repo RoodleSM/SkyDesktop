@@ -879,7 +879,7 @@ async function enterLibrary() { await refreshAccount(); show("library"); if (sig
 // ---------- configurações ----------
 const dlg = $<HTMLDialogElement>("settings");
 const form = $<HTMLFormElement>("settings-form");
-const BITRATES = [10000, 20000, 35000, 50000, 75000, 100000, 150000];
+const BITRATES = [5000, 8000, 10000, 12000, 15000, 20000, 35000, 50000, 75000, 100000, 150000];
 const uiVal = (id: string) => $<HTMLInputElement>(id);
 function fillBitrate(v: number) {
   const sel = $<HTMLSelectElement>("set-bitrate");
@@ -912,6 +912,7 @@ function fillUi(p: ReturnType<typeof loadPrefs>) {
   uiVal("set-pad").checked = p.pad; uiVal("set-trackpad").checked = p.trackpad;
   uiVal("set-sens").value = String(p.sensitivity); uiVal("set-opacity").value = String(p.padOpacity);
   uiVal("set-anim").checked = p.anim; uiVal("set-jelly").checked = p.jelly;
+  uiVal("set-perf").checked = p.perf;
 }
 // Prévia ao vivo: o efeito aparece na hora; "Cancelar" volta ao que estava salvo.
 const previewMotion = () => applyMotion({ anim: uiVal("set-anim").checked, jelly: uiVal("set-jelly").checked });
@@ -927,7 +928,7 @@ function fillStream(s: StreamSettings) {
     el.value = String((s as any)[k]);
     if (!el.value) { const o = document.createElement("option"); o.value = o.textContent = String((s as any)[k]); el.append(o); el.value = o.value; } // valor salvo fora da lista: mantém, sem trocar escondido
   }
-  fillBitrate(Number(s.maxBitrateKbps) || 50000);
+  fillBitrate(Number(s.maxBitrateKbps) || 15000);
   uiVal("set-gsync").checked = s.cloudGsync;
   uiVal("set-persist").checked = s.enablePersistingInGameSettings;
 }
@@ -1056,6 +1057,7 @@ form.addEventListener("submit", async (e) => {
     sensitivity: Math.min(4, Math.max(0.5, Number(uiVal("set-sens").value) || DEFAULT_PREFS.sensitivity)),
     padOpacity: Math.min(1, Math.max(0.2, Number(uiVal("set-opacity").value) || DEFAULT_PREFS.padOpacity)),
     anim: uiVal("set-anim").checked, jelly: uiVal("set-jelly").checked,
+    perf: uiVal("set-perf").checked,
   });
   previewMotion();
   closeDialog(dlg, "ok");
@@ -1163,6 +1165,7 @@ async function play(appId: string, title: string | undefined, imageUrl?: string,
   if (playing) return;
   if (!signedIn) { setPage("acc"); toast("Entre na sua conta NVIDIA para jogar."); return; }
   playing = true;
+  document.body.classList.add("playing"); // UI quieta durante o jogo (sem animação/blur roubando CPU)
   minimizedByUser = false;
   clearTimeout(remoteTimer);
   $("resume-banner").hidden = true;
@@ -1186,7 +1189,12 @@ async function play(appId: string, title: string | undefined, imageUrl?: string,
       } else prepared = await viaStoreClient(e, title);
     }
     sessionApp = prepared.appId || appId;
-    const settings = await api.settings.get();
+    const saved = await api.settings.get();
+    // Modo desempenho (automático em hardware fraco): teto de 720p/60/12 Mbps
+    // na sessão, sem apagar a escolha salva — decode e rede fracos agradecem.
+    const settings = loadPrefs(safeKV()).perf
+      ? { ...saved, resolution: Number(String(saved.resolution).split("x")[1]) > 720 ? "1280x720" : saved.resolution, fps: Math.min(saved.fps, 60), maxBitrateKbps: Math.min(saved.maxBitrateKbps, 12000) }
+      : saved;
     keep = (await runStream(prepared, settings)) === "dropped";
   } catch (e) {
     const m = cleanError(e);
@@ -1199,6 +1207,7 @@ async function play(appId: string, title: string | undefined, imageUrl?: string,
       saveBg({ appId: sessionApp, title: shownTitle, imageUrl: shownArt, at: Date.now(), minimized: minimizedByUser });
     }
     playing = false;
+    document.body.classList.remove("playing");
     curGame = undefined;
     qm.close();
     api.setFullscreen(false);
@@ -1303,7 +1312,7 @@ function runStream(prepared: PreparedSession, settings: StreamSettings): Promise
         const kbps = lastAt ? Math.round(((s.bytes - lastBytes) * 8) / (now - lastAt)) : 0;
         lastBytes = s.bytes; lastAt = now;
         stats.textContent = `${s.width ?? "?"}x${s.height ?? "?"} @ ${Math.round(s.fps ?? 0)} fps\n${kbps} kbps · perdidos ${s.packetsLost}\njitter ${s.jitterMs?.toFixed(1) ?? "?"} ms`;
-      }, 1000);
+      }, 2000);
     };
     // Teclado/mouse físicos (capture) + controle físico e teclado virtual (sem toque/gamepad virtual no PC).
     detach = attachCapture(stream, video, { toggleStats, toggleFullscreen() { api.toggleFullscreen?.(); /* no celular é sempre imersivo */ }, requestExit() { confirm.hidden = !confirm.hidden; } });

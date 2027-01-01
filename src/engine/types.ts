@@ -14,9 +14,12 @@ export interface StreamSettings {
 }
 
 export const DEFAULT_SETTINGS: StreamSettings = {
-  resolution: "1920x1080",
+  // Padrão leve de propósito: a ISO roda em notebook modesto (tela 1366x768,
+  // decode fraco, Wi-Fi fraco). 1080p/50 Mbps nesses aparelhos vira delay
+  // injogável; quem tem hardware/rede melhores sobe nas Configurações.
+  resolution: "1280x720",
   fps: 60,
-  maxBitrateKbps: 50_000,
+  maxBitrateKbps: 15_000,
   codec: "H264",
   colorQuality: "8bit_420",
   keyboardLayout: "en-US",
