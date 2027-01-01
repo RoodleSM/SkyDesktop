@@ -416,6 +416,10 @@ $("nav-store").addEventListener("click", () => setPage("store"));
 $("nav-acc").addEventListener("click", () => setPage("acc"));
 $("nav-community").addEventListener("click", () => setPage("community"));
 $("nav-friends").addEventListener("click", () => setPage("friends"));
+$("nav-support").addEventListener("click", () => toast("Suporte do RYZEN: em breve no PC, igual ao app."));
+$("rz-search").addEventListener("click", () => { setPage("store"); $<HTMLInputElement>("search").focus(); });
+$("rz-friends").addEventListener("click", () => setPage("friends"));
+$("rz-notif").addEventListener("click", () => toast("Nenhuma notificação nova."));
 $("rz-play").addEventListener("click", () => { if (!$("chero").hidden) $("chero-start").click(); else setPage("lib"); });
 
 // ---------- início: "Continue jogando" + descobertas ----------
@@ -507,9 +511,12 @@ async function renderHome() {
       return;
     }
     showHero(items[0], played > 0);
-    const more = items.slice(1);
-    $("sec-recent").hidden = box.hidden = !more.length;
-    box.replaceChildren(...more.map((g, i) => pcard(g, false, i + 1 < played ? "Continuar" : "Jogar")));
+    $("sec-recent").hidden = true; box.hidden = false;
+    const lib = document.createElement("button"); lib.type = "button"; lib.className = "pcard rz-libcard";
+    lib.setAttribute("aria-label", "Biblioteca");
+    lib.innerHTML = `<img src="skypro.png" alt="" /><span class="nm">Biblioteca</span>`;
+    lib.addEventListener("click", () => setPage("lib"));
+    box.replaceChildren(lib, ...items.map((g, i) => pcard(g, i === 0, i < played ? "Continuar" : "Jogar")));
     stagger(box.children);
   };
   const cached = !!mineCache;
@@ -526,12 +533,19 @@ $("sec-discover").addEventListener("click", () => setPage("store"));
 
 // ---------- barra de status (relógio, bateria, rede, controle) ----------
 function tickStatus() {
-  $("st-clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const nowTxt = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  $("st-clock").textContent = nowTxt; const rzClock = document.getElementById("rz-clock"); if (rzClock) rzClock.textContent = nowTxt;
   $("st-wifi").classList.toggle("off", !navigator.onLine);
   $("st-bt").classList.toggle("dim", !(navigator.getGamepads?.() ?? []).some((p) => p));
 }
 tickStatus();
 setInterval(tickStatus, 15000);
+void navigator.storage?.estimate?.().then((e) => {
+  const used = e.usage ?? 0, total = e.quota ?? 0, gb = (b: number) => (b / 1e9).toFixed(0);
+  const fill = document.getElementById("rz-store-fill"), txt = document.getElementById("rz-store-txt");
+  if (fill) fill.style.width = total > 0 ? `${Math.min(100, (used / total) * 100)}%` : "0%";
+  if (txt) txt.textContent = total > 0 ? `${gb(used)} GB / ${gb(total)} GB` : "-- GB";
+}).catch(() => undefined);
 window.addEventListener("online", tickStatus); window.addEventListener("offline", tickStatus);
 window.addEventListener("gamepadconnected", tickStatus); window.addEventListener("gamepaddisconnected", tickStatus);
 try {
