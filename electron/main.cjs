@@ -214,12 +214,11 @@ handle("gfn:audioOutput", async (o) => {
 const SYS_APPS = {
   browser: { bin: "skyos-browser", args: [] },
   installer: { bin: "skyos-installer", args: [] },
-  obs: { bin: "obs", args: ["--disable-shutdown-check"] }, // sem o aviso de "OBS fechou de forma inesperada"
 };
 const sysChildren = new Map();
-// Áreas de trabalho do sway: 1 = SKYPRO, 2 = Navegador, 3 = Spotify, 4 = Instalador.
+// Áreas de trabalho do sway: 1 = SKYPRO, 2 = Navegador, 4 = Instalador.
 // Minimizar = voltar para a 1; restaurar = ir para a área do app. O processo nunca é fechado.
-const APP_WS = { browser: 2, spotify: 3, installer: 4, obs: 5 };
+const APP_WS = { browser: 2, installer: 4 };
 const sway = (args) => new Promise((res) => execFile("swaymsg", args, { timeout: 3000 }, (err) => res(!err)));
 const goWs = (n) => (process.platform === "linux" && KIOSK ? sway(["workspace", "number", String(n)]) : Promise.resolve(false));
 const alive = (key) => { const c = sysChildren.get(key); return !!c && c.exitCode === null; };
@@ -231,27 +230,13 @@ handle("gfn:appsAvailable", async () => {
   const [browser, installer] = await Promise.all([has(SYS_APPS.browser.bin), has(SYS_APPS.installer.bin)]);
   return { browser, installer };
 });
-handle("gfn:appsState", () => ({ browser: alive("browser"), spotify: alive("spotify"), installer: alive("installer"), obs: alive("obs") }));
+handle("gfn:appsState", () => ({ browser: alive("browser"), installer: alive("installer") }));
 handle("gfn:appsHome", () => goWs(1).then((ok) => ({ ok })));
 
-const hasBin = (bin) => new Promise((res) => execFile("sh", ["-c", `command -v ${bin}`], (err) => res(!err)));
-const flatpakHas = (id) => new Promise((res) => execFile("flatpak", ["info", "--user", id], (e1) => { if (!e1) return res(true); execFile("flatpak", ["info", id], (e2) => res(!e2)); }));
-/** Spotify: programa instalado na ISO (spotify-client) ou, se faltar, o Flatpak instalado pelo usuário. */
-const spotifyCmd = async () => {
-  if (await hasBin("spotify")) return { bin: "spotify", args: [] };
-  if (await flatpakHas("com.spotify.Client")) return { bin: "flatpak", args: ["run", "com.spotify.Client"] };
-  return null;
-};
 handle("gfn:launchApp", async (o) => {
   const name = String((o && o.name) || "");
   let def = null, key = name;
-  if (name === "spotify") {
-    if (process.platform !== "linux") return { ok: false, err: "unavailable" };
-    if (!alive("spotify")) { def = await spotifyCmd(); if (!def) return { ok: false, err: "missing" }; }
-  } else if (name === "spotify-web") {
-    key = "browser"; def = { bin: "skyos-browser", args: ["https://open.spotify.com"] };
-    if (process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
-  } else {
+  {
     def = Object.prototype.hasOwnProperty.call(SYS_APPS, name) ? SYS_APPS[name] : null;
     if (!def || process.platform !== "linux" || !KIOSK) return { ok: false, err: "unavailable" };
     if (name === "browser" && o.url) { // só abre páginas da NVIDIA / GeForce NOW (criar conta, ativar plano grátis)
@@ -273,34 +258,6 @@ handle("gfn:launchApp", async (o) => {
     child.on("exit", () => { sysChildren.delete(key); appState(key, false); send("gfn:event", { event: "appClosed", data: { name: key } }); void goWs(1); });
     return { ok: true };
   } catch (e) { return { ok: false, err: String((e && e.message) || e) }; }
-});
-handle("gfn:spotifyInstall", async () => {
-  if (process.platform !== "linux") return { ok: false, err: "unavailable" };
-  const run = (args, t) => new Promise((res) => execFile("flatpak", args, { timeout: t, env: { ...process.env, LC_ALL: "C" } }, (err, so, se) => res({ ok: !err, missing: !!(err && err.code === "ENOENT"), err: String(se || (err && err.message) || "").trim() })));
-  const add = await run(["--user", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"], 60000);
-  if (add.missing) return { ok: false, err: "noflatpak" };
-  if (!add.ok) return { ok: false, err: add.err };
-  const ins = await run(["--user", "install", "-y", "--noninteractive", "flathub", "com.spotify.Client"], 25 * 60000);
-  return { ok: ins.ok, err: ins.err };
-});
-
-// ---------------------------------------------------------------- Spotify: música atual e controles (MPRIS via playerctl)
-const pctl = (args, timeout = 3000) => new Promise((resolve) => {
-  execFile("playerctl", ["-p", "spotify", ...args], { timeout, env: { ...process.env, LC_ALL: "C" } }, (err, stdout, stderr) => resolve({
-    ok: !err, missing: !!(err && err.code === "ENOENT"), out: String(stdout || "").trim(), err: String(stderr || (err && err.message) || "").trim(),
-  }));
-});
-handle("gfn:mediaStatus", async () => {
-  if (process.platform !== "linux") return { available: false };
-  const r = await pctl(["metadata", "--format", "{{status}}|||{{artist}}|||{{title}}"]);
-  if (r.missing) return { available: false };
-  return { available: true, has: r.ok, out: r.out };
-});
-handle("gfn:mediaControl", async (o) => {
-  const a = String((o && o.action) || "");
-  if (!["previous", "next", "play-pause"].includes(a)) return { ok: false, err: "invalid" };
-  const r = await pctl([a]);
-  return { ok: r.ok, err: r.err };
 });
 
 // ---------------------------------------------------------------- Atalho global do menu (F1)
