@@ -15,7 +15,7 @@ await build({
   define: { global: "globalThis" },
   logLevel: "info",
 });
-for (const f of ["styles.css", "desktop.css", "controller.webp"]) cpSync(`src/renderer/${f}`, `www-desktop/${f}`);
+for (const f of ["styles.css", "desktop.css", "ryzen.css", "controller.webp"]) cpSync(`src/renderer/${f}`, `www-desktop/${f}`);
 cpSync("assets/icon.png", "www-desktop/skypro.png");
 // O HTML é o mesmo do celular; só os textos mudam.
 const html = readFileSync("src/renderer/index.html", "utf8")

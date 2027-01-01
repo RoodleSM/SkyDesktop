@@ -73,6 +73,8 @@ function paintAvatars() {
     if (img) { if (src) { img.src = src; img.hidden = false; } else { img.removeAttribute("src"); img.hidden = true; } }
   });
   $("acc-photo-rm").hidden = !kvGet(AV_KEYS.photo);
+  const rzName = document.getElementById("rz-name"); if (rzName) rzName.textContent = `${displayName()}!`;
+  const accent = kvGet("ryzen.accent"); if (accent && /^#[0-9a-f]{6}$/i.test(accent)) document.documentElement.style.setProperty("--accent", accent);
   document.querySelectorAll<HTMLElement>(".acc-colors button").forEach((b, i) => b.classList.toggle("on", i === (Number(kvGet(AV_KEYS.color)) || 0)));
 }
 async function refreshAccount() {
@@ -371,10 +373,10 @@ async function renderMine() {
 }
 function loadLibrary(_query?: string) { return libMode === "mine" ? renderMine() : renderStore(); }
 
-type Page = "home" | "lib" | "store" | "acc";
+type Page = "home" | "store" | "lib" | "community" | "friends" | "acc";
 let page: Page = "home";
-const NAV: Record<Page, string> = { home: "nav-home", lib: "nav-lib", store: "nav-store", acc: "nav-acc" };
-const ORDER: Record<Page, number> = { home: 0, lib: 1, store: 2, acc: 3 };
+const NAV: Record<Page, string> = { home: "nav-home", store: "nav-store", lib: "nav-lib", community: "nav-community", friends: "nav-friends", acc: "nav-acc" };
+const ORDER: Record<Page, number> = { home: 0, store: 1, lib: 2, community: 3, friends: 4, acc: 5 };
 const pill = document.querySelector<HTMLElement>(".pill")!;
 function syncNav(animate: boolean, forward: boolean) { placeIndicator($("nav-ind"), pill, $(NAV[page]), "y", animate, forward); }
 window.addEventListener("resize", () => syncNav(false, true));
@@ -389,11 +391,19 @@ function setPage(p: Page) {
   $("page-home").hidden = p !== "home";
   $("page-grid").hidden = p !== "lib" && p !== "store";
   $("page-account").hidden = p !== "acc";
+  $("page-soon").hidden = p !== "community" && p !== "friends";
   const forward = ORDER[p] > ORDER[prev];
   syncNav(changed, forward);
-  if (changed) { const pg = p === "home" ? $("page-home") : p === "acc" ? $("page-account") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
+  if (changed) { const pg = p === "home" ? $("page-home") : p === "acc" ? $("page-account") : p === "community" || p === "friends" ? $("page-soon") : $("page-grid"); pg.classList.remove("enter-fwd", "enter-back"); replay(pg, forward ? "enter-fwd" : "enter-back"); }
   if (p === "home") { void renderHome(); return; }
   if (p === "acc") { void refreshAccount(); return; }
+  if (p === "community" || p === "friends") {
+    $("soon-title").textContent = p === "community" ? "Comunidade" : "Amigos";
+    $("soon-text").textContent = p === "community"
+      ? "A comunidade do RYZEN está a caminho do PC: posts, comentários e perfis, igual ao app. Esta parte chega numa próxima atualização da interface."
+      : "Seus amigos do RYZEN estão a caminho do PC: lista, status online e conversa, igual ao app. Esta parte chega numa próxima atualização da interface.";
+    return;
+  }
   libMode = p === "lib" ? "mine" : "catalog";
   if (changed) { $<HTMLInputElement>("search").value = ""; chip = "all"; cat = undefined; resultsMode = undefined; }
   $("grid-title").textContent = p === "lib" ? "Minha biblioteca" : "Loja";
@@ -404,6 +414,9 @@ $("nav-home").addEventListener("click", () => setPage("home"));
 $("nav-lib").addEventListener("click", () => setPage("lib"));
 $("nav-store").addEventListener("click", () => setPage("store"));
 $("nav-acc").addEventListener("click", () => setPage("acc"));
+$("nav-community").addEventListener("click", () => setPage("community"));
+$("nav-friends").addEventListener("click", () => setPage("friends"));
+$("rz-play").addEventListener("click", () => { if (!$("chero").hidden) $("chero-start").click(); else setPage("lib"); });
 
 // ---------- início: "Continue jogando" + descobertas ----------
 const RECENT_KEY = "gfn.recent";

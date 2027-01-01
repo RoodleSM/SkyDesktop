@@ -1,0 +1,80 @@
+/* =====================================================================
+   RYZEN Desktop — identidade visual do Lunar-ui (lib/theme.dart):
+   fundo #05060a, cards #11131c, borda branca sutil, texto #fff/#a3a7b5,
+   accent customizável (--accent, padrão #0a84ff do app), online #30d158.
+   Carregado por último: só troca a cara, sem mexer no motor nem no layout
+   estrutural. Compacto e moderno, sem neon.
+   ===================================================================== */
+:root {
+  --bg: #05060a; --panel: #11131c; --card: #11131c;
+  --line: #ffffff1f; --rim: #ffffff1f;
+  --text: #ffffff; --ink: #ffffff; --muted: #a3a7b5; --ink-soft: #a3a7b5;
+  --accent: #0a84ff; --accent-2: var(--accent); --online: #30d158;
+  --glass: linear-gradient(180deg, #141724, #0d0f18);
+  --ring: #ffffff1f; --ring-hi: #ffffff40;
+}
+body { background: var(--bg); color: var(--ink); }
+::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+#view-library .bg { opacity: .28; }
+#view-library::before { opacity: .14; }
+
+/* navegação lateral */
+.top { background: linear-gradient(180deg, #0a0c14f2, #07080df2); border-right: 1px solid var(--rim); }
+.brand .wordmark { letter-spacing: .22em; font-weight: 800; }
+.brand .brand-logo { box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.nav { color: var(--ink-soft); border-radius: 12px; }
+.nav:hover { background: #ffffff0d; color: var(--ink); }
+.nav.on { color: var(--ink); font-weight: 700; }
+.nav-ind { background: color-mix(in srgb, var(--accent) 20%, #11131c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
+.nav-ind::before { background: var(--accent); }
+.sb-toggle { background: #ffffff0a; border-color: var(--rim); color: var(--ink-soft); }
+.hintbar { background: #05060af2; border-top: 1px solid var(--rim); color: var(--ink-soft); }
+.tag i { background: var(--online); box-shadow: 0 0 8px var(--online); }
+
+/* topo da Home: abas no estilo do app (texto + risquinho) */
+.topbar, .gridbar { background: #05060ac9; border-bottom: 1px solid var(--rim); }
+.tb-title { font-size: 17px; font-weight: 700; color: var(--ink); position: relative; padding-bottom: 5px; }
+.tb-title::after { content: ""; position: absolute; left: 0; bottom: 0; width: 26px; height: 3px; border-radius: 2px; background: var(--ink); }
+.search { background: var(--card); border: 1px solid var(--rim); border-radius: 12px; }
+.search:focus-within, .gridbar .search:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* saudação "Bem-vindo, {nome}!" igual à Home do app */
+.rz-greet { margin: 26px var(--gut) 4px; }
+.rz-greet .rz-hello { display: block; font-size: 30px; font-weight: 500; line-height: 1.08; color: var(--ink); }
+.rz-greet .rz-name { display: block; font-size: 36px; font-weight: 800; line-height: 1.08; color: var(--accent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 720px; }
+.rz-play { margin: 16px var(--gut) 0; height: 44px; padding: 0 34px; border: 0; border-radius: 24px;
+  background: #ffffff; color: #000000; font-size: 15px; font-weight: 700; }
+.rz-play:hover { filter: brightness(.92); border: 0; }
+
+/* cards: raio 16–20, borda sutil, selecionado/hover com anel branco (bigCard do app) */
+.chero, .hero { border-radius: 20px; border: 1px solid var(--rim); background: var(--card); }
+.hero:hover { box-shadow: 0 18px 44px #000000cc; }
+.pcard, .game .art, .tile, .cat, .recent-hint { background: var(--card); border: 1px solid var(--rim); border-radius: 16px; }
+.pcard:hover, .game:hover .art, .game:focus-visible .art { border-color: #ffffff; box-shadow: 0 0 0 2px #ffffff, 0 14px 34px #000000bb; }
+.pcard.first { border: 2px solid #ffffff; box-shadow: 0 0 22px #ffffff33, 0 14px 30px #000000aa; }
+.tile:hover, .cat:hover { border-color: #ffffff59; box-shadow: 0 14px 30px #000000bb; }
+.tile svg { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+.tile span, .cat small { color: var(--ink-soft); }
+.sec { color: var(--ink); font-weight: 700; }
+.btn-start { background: #ffffff; color: #000000; border-radius: 24px; font-weight: 700; }
+.btn-start:hover { filter: brightness(.92); }
+.btn-glass { background: #ffffff14; border: 1px solid var(--rim); color: var(--ink); border-radius: 24px; }
+.chip { background: var(--card); border: 1px solid var(--rim); color: var(--ink-soft); }
+.chip.on { background: color-mix(in srgb, var(--accent) 24%, #11131c); color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.sh i { background: var(--accent); border-radius: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); }
+.toast { background: var(--card); border: 1px solid var(--rim); color: var(--ink); }
+.spinner { border-color: var(--rim); border-top-color: var(--accent); }
+
+/* páginas ainda não portadas (Comunidade/Amigos) */
+.rz-soon { grid-column: 2; grid-row: 2; padding: 30px var(--gut); overflow-y: auto; }
+.rz-soon-card { max-width: 560px; padding: 26px; background: var(--card); border: 1px solid var(--rim); border-radius: 16px; }
+.rz-soon-card h2 { margin: 0 0 8px; font-size: 20px; }
+.rz-soon-card p { margin: 0; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
+
+/* login com a mesma paleta */
+.login::before { background: linear-gradient(90deg, transparent 55%, var(--bg)), linear-gradient(0deg, var(--bg) 0%, transparent 40%),
+  radial-gradient(80% 70% at 30% 40%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%), url("skypro.png") 50% 50% / contain no-repeat #000; }
+.logo-img { box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 38%, transparent); }
+button.big { background: var(--accent); box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 32%, transparent); }
