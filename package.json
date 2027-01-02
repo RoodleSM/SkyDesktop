@@ -65,7 +65,11 @@
         "dmg"
       ],
       "category": "public.app-category.games"
-    }
+    },
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ]
   },
   "author": {
     "name": "RoodleSM",

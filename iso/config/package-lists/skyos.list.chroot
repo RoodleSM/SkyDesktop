@@ -8,14 +8,12 @@ xdg-utils
 # --- rede ---
 network-manager
 wpasupplicant
-iw
 rfkill
 wireless-regdb
 # --- firmware (Wi-Fi, áudio e vídeo Intel/AMD) ---
 firmware-iwlwifi
 firmware-realtek
 firmware-atheros
-firmware-misc-nonfree
 firmware-sof-signed
 firmware-amd-graphics
 # --- vídeo Intel (decodificação por hardware via VA-API) ---
@@ -24,7 +22,6 @@ libgl1-mesa-dri
 mesa-va-drivers
 intel-media-va-driver-non-free
 i965-va-driver
-vainfo
 # --- sessão de jogo em tela cheia ---
 cage
 plymouth
@@ -47,7 +44,6 @@ libspa-0.2-bluetooth
 # --- fontes ---
 fonts-noto-core
 fonts-noto-color-emoji
-fonts-dejavu-core
 # --- navegador e instalador ---
 firefox-esr
 firefox-esr-l10n-pt-br

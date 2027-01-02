@@ -15,10 +15,12 @@ lb config noauto \
 	--debian-installer none \
 	--archive-areas "main contrib non-free non-free-firmware" \
 	--apt-recommends false \
-	--firmware-chroot true \
+	--firmware-chroot false \
 	--security true \
 	--updates true \
 	--memtest none \
+	--chroot-squashfs-compression-type zstd \
+	--chroot-squashfs-compression-level 15 \
 	--zsync false \
 	--iso-application "SkyOS" \
 	--iso-publisher "SKYPRO; https://github.com/RoodleSM/SkyDesktop" \

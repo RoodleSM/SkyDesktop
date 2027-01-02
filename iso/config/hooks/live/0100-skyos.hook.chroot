@@ -82,3 +82,9 @@ mkdir -p /etc/firefox/policies
 cat > /etc/firefox/policies/policies.json <<'POL'
 { "policies": { "DisableTelemetry": true, "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "", "NoDefaultBookmarks": true } }
 POL
+
+# Limpeza final: caches e listas do apt nao precisam ir na ISO (o atualizador
+# instala .deb local, sem apt update; se precisar de rede ele busca de novo).
+apt-get clean || true
+rm -rf /var/lib/apt/lists/*
+find /usr -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
