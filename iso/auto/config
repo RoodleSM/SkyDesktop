@@ -19,8 +19,7 @@ lb config noauto \
 	--security true \
 	--updates true \
 	--memtest none \
-	--chroot-squashfs-compression-type zstd \
-	--chroot-squashfs-compression-level 15 \
+	--chroot-squashfs-compression-type xz \
 	--zsync false \
 	--iso-application "SkyOS" \
 	--iso-publisher "SKYPRO; https://github.com/RoodleSM/SkyDesktop" \
